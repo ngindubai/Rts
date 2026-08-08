@@ -1,12 +1,15 @@
 import { Container, Graphics } from 'pixi.js';
 import { Simulation } from '../sim/simulation';
-import { Building } from '../sim/entities';
+import { Building, Field } from '../sim/entities';
 import { BUILDING_DATA, BuildingType } from '../data/buildingData';
 import { GOOD_LIST, GOODS } from '../data/goodsData';
 import { stockGet } from '../sim/entities';
 import { scaleColour } from '../data/palettes';
-import { HALF_H, tileToScreen } from './iso';
+import { HALF_H, HALF_W, tileToScreen } from './iso';
 import { materialsComplete } from '../sim/systems/jobs';
+import { CROPS, Crop } from '../data/cropsData';
+import { ploughTicksNeeded } from '../sim/systems/farming';
+import { tileHash } from '../sim/rng';
 
 /**
  * Placeholder-quality building and villager rendering: layered iso
@@ -17,12 +20,15 @@ import { materialsComplete } from '../sim/systems/jobs';
 export class EntityRenderer {
   readonly container = new Container();
 
+  private fieldLayer = new Container();
   private plotLayer = new Graphics();
   private buildingLayer = new Container();
   private peopleLayer = new Graphics();
   private buildingSprites = new Map<number, { g: Graphics; stateKey: string }>();
+  private fieldSprites = new Map<number, { g: Graphics; stateKey: string }>();
 
   constructor(private readonly sim: Simulation) {
+    this.container.addChild(this.fieldLayer);
     this.container.addChild(this.plotLayer);
     this.container.addChild(this.buildingLayer);
     this.container.addChild(this.peopleLayer);
@@ -30,9 +36,95 @@ export class EntityRenderer {
 
   /** alpha: interpolation between the previous and current sim tick. */
   update(alpha: number): void {
+    this.syncFields();
     this.drawPlots();
     this.syncBuildings();
     this.drawPeople(alpha);
+  }
+
+  private syncFields(): void {
+    for (const [id, sprite] of this.fieldSprites) {
+      if (!this.sim.fields.has(id)) {
+        sprite.g.destroy();
+        this.fieldLayer.removeChild(sprite.g);
+        this.fieldSprites.delete(id);
+      }
+    }
+    for (const f of this.sim.fields.values()) {
+      const progressBand = f.phase === 'ploughing' ? Math.floor((f.workDone / ploughTicksNeeded(f)) * 8) : 0;
+      const stateKey = `${f.phase}:${f.rotation[f.slotIndex]}:${progressBand}:${this.sim.calendar.season}`;
+      let sprite = this.fieldSprites.get(f.id);
+      if (!sprite) {
+        sprite = { g: new Graphics(), stateKey: '' };
+        this.fieldSprites.set(f.id, sprite);
+        this.fieldLayer.addChild(sprite.g);
+      }
+      if (sprite.stateKey !== stateKey) {
+        sprite.stateKey = stateKey;
+        this.drawField(sprite.g, f);
+      }
+    }
+  }
+
+  private drawField(g: Graphics, f: Field): void {
+    g.clear();
+    const slot = f.rotation[f.slotIndex];
+    const crop = slot === 'fallow' ? null : CROPS[slot as Crop];
+    const ploughedFraction = f.phase === 'ploughing' ? f.workDone / ploughTicksNeeded(f) : 0;
+    const totalTiles = f.w * f.h;
+    let tileNo = 0;
+    for (let ty = f.y; ty < f.y + f.h; ty++) {
+      for (let tx = f.x; tx < f.x + f.w; tx++) {
+        const s = tileToScreen(tx, ty);
+        let colour = 0x9a8a62; // bare earth
+        switch (f.phase) {
+          case 'fallow':
+            colour = 0x8fa065;
+            break;
+          case 'ploughing':
+            colour = tileNo / totalTiles < ploughedFraction ? 0x7a6244 : 0x8fa065;
+            break;
+          case 'sowing':
+            colour = 0x7a6244;
+            break;
+          case 'growing':
+            colour = crop ? crop.sownColour : 0x8fa065;
+            break;
+          case 'ripe':
+            colour = crop ? crop.ripeColour : 0x8fa065;
+            break;
+          case 'stubble':
+            colour = 0xb0a070;
+            break;
+        }
+        const jitter = 0.95 + (tileHash(tx, ty, 21) % 100) / 1000;
+        g.moveTo(s.x, s.y - HALF_H)
+          .lineTo(s.x + HALF_W, s.y)
+          .lineTo(s.x, s.y + HALF_H)
+          .lineTo(s.x - HALF_W, s.y)
+          .closePath()
+          .fill(scaleColour(colour, jitter));
+        // Furrow lines on worked ground.
+        if (f.phase === 'sowing' || (f.phase === 'ploughing' && tileNo / totalTiles < ploughedFraction)) {
+          g.moveTo(s.x - HALF_W * 0.5, s.y - HALF_H * 0.25)
+            .lineTo(s.x + HALF_W * 0.25, s.y + HALF_H * 0.4)
+            .stroke({ color: 0x5d4a35, width: 1.5, alpha: 0.5 });
+        }
+        tileNo++;
+      }
+    }
+    const corners = [
+      tileToScreen(f.x - 0.5, f.y - 0.5),
+      tileToScreen(f.x + f.w - 0.5, f.y - 0.5),
+      tileToScreen(f.x + f.w - 0.5, f.y + f.h - 0.5),
+      tileToScreen(f.x - 0.5, f.y + f.h - 0.5),
+    ];
+    g.moveTo(corners[0].x, corners[0].y)
+      .lineTo(corners[1].x, corners[1].y)
+      .lineTo(corners[2].x, corners[2].y)
+      .lineTo(corners[3].x, corners[3].y)
+      .closePath()
+      .stroke({ color: 0x6e5a40, width: 1.5, alpha: 0.8 });
   }
 
   private drawPlots(): void {
@@ -52,6 +144,32 @@ export class EntityRenderer {
         .closePath()
         .fill({ color: 0xd8c07a, alpha: 0.14 })
         .stroke({ color: 0x8a744a, width: 2, alpha: 0.6 });
+      if (plot.extension !== null) this.drawExtension(g, plot.x, plot.y, plot.w, plot.h, plot.extension);
+    }
+  }
+
+  /** Backyard extension markers in the far corner of the yard. */
+  private drawExtension(g: Graphics, x: number, y: number, w: number, h: number, ext: string): void {
+    const c = tileToScreen(x + w - 1, y + h - 1);
+    switch (ext) {
+      case 'garden':
+        for (let r = 0; r < 3; r++) {
+          g.moveTo(c.x - 14 + r * 4, c.y - 4).lineTo(c.x - 2 + r * 4, c.y + 4).stroke({ color: 0x4a7a3a, width: 2 });
+        }
+        break;
+      case 'coop':
+        g.rect(c.x - 8, c.y - 8, 10, 7).fill(0xb09a68);
+        g.circle(c.x + 5, c.y, 2).fill(0xf0e0c0);
+        break;
+      case 'goatShed':
+        g.rect(c.x - 9, c.y - 7, 11, 7).fill(0x8a7a62);
+        g.circle(c.x + 5, c.y - 1, 2.5).fill(0xd8d0c0);
+        break;
+      case 'orchard':
+        g.circle(c.x - 7, c.y - 4, 4).fill(0x4a7a3a);
+        g.circle(c.x + 3, c.y - 1, 4).fill(0x558549);
+        g.circle(c.x - 6, c.y - 5, 1.2).fill(0xc84848);
+        break;
     }
   }
 
@@ -187,6 +305,15 @@ export class EntityRenderer {
   private drawPeople(alpha: number): void {
     const g = this.peopleLayer;
     g.clear();
+    for (const ox of this.sim.oxen.values()) {
+      const ix = ox.px + (ox.x - ox.px) * alpha;
+      const iy = ox.py + (ox.y - ox.py) * alpha;
+      const s = tileToScreen(ix, iy);
+      g.ellipse(s.x, s.y + 2, 9, 4).fill({ color: 0x000000, alpha: 0.25 });
+      g.ellipse(s.x, s.y - 5, 8, 6).fill(0x6e4f38);
+      g.ellipse(s.x + 7, s.y - 8, 3.5, 3).fill(0x5d4230);
+      g.moveTo(s.x + 8, s.y - 11).lineTo(s.x + 11, s.y - 13).stroke({ color: 0xd8d0c0, width: 1.5 });
+    }
     for (const p of this.sim.people.values()) {
       const ix = p.px + (p.x - p.px) * alpha;
       const iy = p.py + (p.y - p.py) * alpha;

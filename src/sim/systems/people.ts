@@ -4,7 +4,8 @@ import { findPath, adjacentTiles, isAdjacentTo } from '../path';
 import { RoadKind } from '../world';
 import { Terrain } from '../terrain';
 import { TERRAIN_DATA } from '../../data/terrainData';
-import { BUILDING_DATA, BuildingType } from '../../data/buildingData';
+import { BUILDING_DATA, BuildingType, GATHER_RANGE } from '../../data/buildingData';
+import { workField } from './farming';
 import { Good } from '../../data/goodsData';
 import { Deposit } from '../terrain';
 import { stockAdd, stockGet, stockTotal } from '../entities';
@@ -52,6 +53,15 @@ export function updatePeople(sim: Simulation): void {
         break;
       case 'extract':
         updateExtract(sim, person, seasonMult);
+        break;
+      case 'gather':
+        updateGather(sim, person, seasonMult);
+        break;
+      case 'process':
+        updateProcess(sim, person, seasonMult);
+        break;
+      case 'farm':
+        updateFarm(sim, person, seasonMult);
         break;
     }
   }
@@ -139,16 +149,23 @@ function trackTraffic(sim: Simulation, person: Person): void {
   }
 }
 
-/** Paths the person to a tile ringing the building. False when unreachable. */
-function pathToBuilding(sim: Simulation, person: Person, b: Building): boolean {
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Paths the person to a tile ringing the rectangle. False when unreachable. */
+function pathToRect(sim: Simulation, person: Person, r: Rect): boolean {
   const sx = Math.round(person.x);
   const sy = Math.round(person.y);
-  if (isAdjacentTo(sx, sy, b.x, b.y, b.w, b.h)) {
+  if (isAdjacentTo(sx, sy, r.x, r.y, r.w, r.h)) {
     person.path = [];
     person.pathIdx = 0;
     return true;
   }
-  const candidates = adjacentTiles(sim.world, b.x, b.y, b.w, b.h, sx, sy);
+  const candidates = adjacentTiles(sim.world, r.x, r.y, r.w, r.h, sx, sy);
   for (let i = 0; i < Math.min(6, candidates.length); i++) {
     const c = candidates[i];
     const path = findPath(sim.world, sx, sy, c.x, c.y);
@@ -161,8 +178,19 @@ function pathToBuilding(sim: Simulation, person: Person, b: Building): boolean {
   return false;
 }
 
+function pathToBuilding(sim: Simulation, person: Person, b: Building): boolean {
+  return pathToRect(sim, person, b);
+}
+
+function atRect(person: Person, r: Rect): boolean {
+  const px = Math.round(person.x);
+  const py = Math.round(person.y);
+  const inside = px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h;
+  return inside || isAdjacentTo(px, py, r.x, r.y, r.w, r.h);
+}
+
 function atBuilding(person: Person, b: Building): boolean {
-  return isAdjacentTo(Math.round(person.x), Math.round(person.y), b.x, b.y, b.w, b.h);
+  return atRect(person, b);
 }
 
 // --------------------------------------------------------------------
@@ -171,40 +199,47 @@ function atBuilding(person: Person, b: Building): boolean {
 function updateHaul(sim: Simulation, person: Person, seasonMult: number): void {
   const task = person.task as Extract<Person['task'], { kind: 'haul' }>;
   if (task.stage === 'toPickup') {
-    const from = sim.buildings.get(task.fromId);
+    const fromField = task.fromField ? sim.fields.get(task.fromId) : undefined;
+    const from = task.fromField ? undefined : sim.buildings.get(task.fromId);
     const to = sim.buildings.get(task.toId);
-    if (!from || !to) {
+    if ((!from && !fromField) || !to) {
       releaseHaulReservations(sim, person);
       sim.resetToIdle(person);
       return;
     }
+    const rect = fromField
+      ? { x: fromField.x, y: fromField.y, w: fromField.w, h: fromField.h }
+      : { x: from!.x, y: from!.y, w: from!.w, h: from!.h };
     if (!person.path) {
-      if (!pathToBuilding(sim, person, from)) {
+      if (!pathToRect(sim, person, rect)) {
         releaseHaulReservations(sim, person);
         sim.resetToIdle(person);
         return;
       }
     }
     if (moveAlong(sim, person, seasonMult)) {
-      if (!atBuilding(person, from)) {
+      if (!atRect(person, rect)) {
         person.path = null; // re-path once more from the new position
-        if (!pathToBuilding(sim, person, from)) {
+        if (!pathToRect(sim, person, rect)) {
           releaseHaulReservations(sim, person);
           sim.resetToIdle(person);
         }
         return;
       }
       // Pick up one unit.
-      if (stockGet(from.stock, task.good) <= 0) {
+      const source = fromField ? fromField.stock : from!.stock;
+      if (stockGet(source, task.good) <= 0) {
         releaseHaulReservations(sim, person);
         sim.resetToIdle(person);
         return;
       }
-      stockAdd(from.stock, task.good, -1);
-      if (BUILDING_DATA[from.type].kind === 'production') {
-        from.reservedOut = Math.max(0, from.reservedOut - 1);
+      stockAdd(source, task.good, -1);
+      if (fromField) {
+        fromField.reservedOut = Math.max(0, fromField.reservedOut - 1);
+      } else if (BUILDING_DATA[from!.type].kind === 'storage') {
+        stockAdd(from!.reservedStock, task.good, -1);
       } else {
-        stockAdd(from.reservedStock, task.good, -1);
+        from!.reservedOut = Math.max(0, from!.reservedOut - 1);
       }
       person.carrying = task.good;
       person.carryQty = 1;
@@ -222,29 +257,33 @@ function updateHaul(sim: Simulation, person: Person, seasonMult: number): void {
     sim.resetToIdle(person);
     return;
   }
+  const abortDelivery = () => {
+    dumpCarried(sim, person);
+    if (!to.built) stockAdd(to.inbound, task.good, -1);
+    else if (BUILDING_DATA[to.type].kind !== 'storage') stockAdd(to.inputInbound, task.good, -1);
+    sim.resetToIdle(person);
+  };
   if (!person.path) {
     if (!pathToBuilding(sim, person, to)) {
-      dumpCarried(sim, person);
-      if (!to.built) stockAdd(to.inbound, task.good, -1);
-      sim.resetToIdle(person);
+      abortDelivery();
       return;
     }
   }
   if (moveAlong(sim, person, seasonMult)) {
     if (!atBuilding(person, to)) {
       person.path = null;
-      if (!pathToBuilding(sim, person, to)) {
-        dumpCarried(sim, person);
-        if (!to.built) stockAdd(to.inbound, task.good, -1);
-        sim.resetToIdle(person);
-      }
+      if (!pathToBuilding(sim, person, to)) abortDelivery();
       return;
     }
     if (!to.built) {
       stockAdd(to.delivered, task.good, 1);
       stockAdd(to.inbound, task.good, -1);
-    } else {
+    } else if (BUILDING_DATA[to.type].kind === 'storage') {
       stockAdd(to.stock, task.good, 1);
+    } else {
+      // Supplying a processing building's larder.
+      stockAdd(to.inputStock, task.good, 1);
+      stockAdd(to.inputInbound, task.good, -1);
     }
     person.carrying = null;
     person.carryQty = 0;
@@ -254,16 +293,24 @@ function updateHaul(sim: Simulation, person: Person, seasonMult: number): void {
 
 function releaseHaulReservations(sim: Simulation, person: Person): void {
   const task = person.task as Extract<Person['task'], { kind: 'haul' }>;
-  const from = sim.buildings.get(task.fromId);
-  if (from) {
-    if (BUILDING_DATA[from.type].kind === 'production') {
-      from.reservedOut = Math.max(0, from.reservedOut - 1);
-    } else {
-      stockAdd(from.reservedStock, task.good, -1);
+  if (task.fromField) {
+    const field = sim.fields.get(task.fromId);
+    if (field) field.reservedOut = Math.max(0, field.reservedOut - 1);
+  } else {
+    const from = sim.buildings.get(task.fromId);
+    if (from) {
+      if (BUILDING_DATA[from.type].kind === 'storage') {
+        stockAdd(from.reservedStock, task.good, -1);
+      } else {
+        from.reservedOut = Math.max(0, from.reservedOut - 1);
+      }
     }
   }
   const to = sim.buildings.get(task.toId);
-  if (to && !to.built) stockAdd(to.inbound, task.good, -1);
+  if (to) {
+    if (!to.built) stockAdd(to.inbound, task.good, -1);
+    else if (BUILDING_DATA[to.type].kind !== 'storage') stockAdd(to.inputInbound, task.good, -1);
+  }
 }
 
 /** Puts a carried good into the first accepting storage (abstracted). */
@@ -378,6 +425,7 @@ function updateLumber(sim: Simulation, person: Person, seasonMult: number): void
         }
         if (stockTotal(camp.stock) >= OUTPUT_BUFFER_CAP) return; // wait for haulers
         stockAdd(camp.stock, Good.Timber, 1);
+        sim.recordProduction(Good.Timber, 1);
         person.carrying = null;
         person.carryQty = 0;
         const next = sim.findTreeNear(camp.x + camp.w / 2, camp.y + camp.h / 2);
@@ -392,6 +440,211 @@ function updateLumber(sim: Simulation, person: Person, seasonMult: number): void
       return;
     }
   }
+}
+
+// --------------------------------------------------------------------
+// Foraging: roam to a berry thicket, gather, carry back. Spring and
+// summer only; the worker downs tools out of season.
+
+function updateGather(sim: Simulation, person: Person, seasonMult: number): void {
+  const task = person.task as Extract<Person['task'], { kind: 'gather' }>;
+  const hut = sim.buildings.get(task.hutId);
+  if (!hut || !hut.built || hut.workerHouseholdId === null) {
+    sim.resetToIdle(person);
+    return;
+  }
+  const season = sim.calendar.season;
+  if (season !== Season.Spring && season !== Season.Summer) {
+    sim.resetToIdle(person);
+    return;
+  }
+  const world = sim.world;
+  switch (task.stage) {
+    case 'toSpot': {
+      if (world.terrain[task.spotIdx] !== Terrain.BerryThicket) {
+        const next = sim.nearestTerrainWithin(hut.x + hut.w / 2, hut.y + hut.h / 2, Terrain.BerryThicket, GATHER_RANGE);
+        if (next === -1) {
+          sim.resetToIdle(person);
+          return;
+        }
+        task.spotIdx = next;
+        person.path = null;
+      }
+      if (!person.path) {
+        const tx = task.spotIdx % world.width;
+        const ty = (task.spotIdx / world.width) | 0;
+        const path = findPath(world, Math.round(person.x), Math.round(person.y), tx, ty);
+        if (!path) {
+          sim.resetToIdle(person);
+          return;
+        }
+        person.path = path;
+        person.pathIdx = 0;
+      }
+      if (moveAlong(sim, person, seasonMult)) {
+        task.stage = 'gathering';
+        task.workTicks = 4 * TICKS_PER_SECOND;
+      }
+      return;
+    }
+    case 'gathering': {
+      task.workTicks--;
+      if (task.workTicks > 0) return;
+      person.carrying = Good.Berries;
+      person.carryQty = 1;
+      task.stage = 'returning';
+      person.path = null;
+      return;
+    }
+    case 'returning': {
+      if (!person.path) {
+        if (!pathToBuilding(sim, person, hut)) {
+          sim.resetToIdle(person);
+          return;
+        }
+      }
+      if (moveAlong(sim, person, seasonMult)) {
+        if (!atBuilding(person, hut)) {
+          person.path = null;
+          return;
+        }
+        if (stockTotal(hut.stock) >= OUTPUT_BUFFER_CAP) return;
+        stockAdd(hut.stock, Good.Berries, 1);
+        sim.recordProduction(Good.Berries, 1);
+        person.carrying = null;
+        person.carryQty = 0;
+        task.stage = 'toSpot';
+        person.path = null;
+      }
+      return;
+    }
+  }
+}
+
+// --------------------------------------------------------------------
+// Processing: consume recipe inputs from the larder, produce outputs.
+
+function updateProcess(sim: Simulation, person: Person, seasonMult: number): void {
+  const task = person.task as Extract<Person['task'], { kind: 'process' }>;
+  const building = sim.buildings.get(task.buildingId);
+  if (!building || !building.built || building.workerHouseholdId === null) {
+    sim.resetToIdle(person);
+    return;
+  }
+  const def = BUILDING_DATA[building.type];
+  const recipes = def.recipes ?? [];
+  if (recipes.length === 0) {
+    sim.resetToIdle(person);
+    return;
+  }
+  if (task.stage === 'toBuilding') {
+    if (!person.path) {
+      if (!pathToBuilding(sim, person, building)) {
+        sim.resetToIdle(person);
+        return;
+      }
+    }
+    if (moveAlong(sim, person, seasonMult)) {
+      if (!atBuilding(person, building)) {
+        person.path = null;
+        return;
+      }
+      task.stage = 'working';
+      task.workTicks = 0;
+      task.recipeIdx = -1;
+    }
+    return;
+  }
+  // working
+  if (task.recipeIdx === -1) {
+    // Choose the first recipe with inputs on hand and buffer space.
+    if (stockTotal(building.stock) >= OUTPUT_BUFFER_CAP) return;
+    for (let i = 0; i < recipes.length; i++) {
+      const recipe = recipes[i];
+      let ok = true;
+      for (const key in recipe.inputs) {
+        const good = Number(key) as Good;
+        if (stockGet(building.inputStock, good) < stockGet(recipe.inputs, good)) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) {
+        // Inputs are consumed up front; the cycle then runs to completion.
+        for (const key in recipe.inputs) {
+          const good = Number(key) as Good;
+          stockAdd(building.inputStock, good, -stockGet(recipe.inputs, good));
+        }
+        task.recipeIdx = i;
+        task.workTicks = recipe.cycleSeconds * TICKS_PER_SECOND;
+        break;
+      }
+    }
+    return;
+  }
+  task.workTicks--;
+  if (task.workTicks > 0) return;
+  const recipe = recipes[task.recipeIdx];
+  for (const key in recipe.outputs) {
+    const good = Number(key) as Good;
+    stockAdd(building.stock, good, stockGet(recipe.outputs, good));
+    sim.recordProduction(good, stockGet(recipe.outputs, good));
+  }
+  task.recipeIdx = -1;
+}
+
+// --------------------------------------------------------------------
+// Field work: plough, sow and harvest whatever needs hands.
+
+export function fieldNeedsWork(field: { phase: string }): boolean {
+  return field.phase === 'ploughing' || field.phase === 'sowing' || field.phase === 'ripe';
+}
+
+export function findFieldNeedingWork(sim: Simulation, cx: number, cy: number, range: number): number | null {
+  let best: number | null = null;
+  let bestDist = Infinity;
+  for (const field of sim.fields.values()) {
+    if (!fieldNeedsWork(field)) continue;
+    const fx = field.x + field.w / 2;
+    const fy = field.y + field.h / 2;
+    const d = Math.abs(fx - cx) + Math.abs(fy - cy);
+    if (d <= range && d < bestDist) {
+      bestDist = d;
+      best = field.id;
+    }
+  }
+  return best;
+}
+
+function updateFarm(sim: Simulation, person: Person, seasonMult: number): void {
+  const task = person.task as Extract<Person['task'], { kind: 'farm' }>;
+  const field = sim.fields.get(task.fieldId);
+  if (!field || !fieldNeedsWork(field)) {
+    sim.resetToIdle(person);
+    return;
+  }
+  const rect = { x: field.x, y: field.y, w: field.w, h: field.h };
+  if (task.stage === 'toField') {
+    if (!person.path) {
+      const spot = sim.findWalkableNear(field.x + (field.w >> 1), field.y + (field.h >> 1));
+      const path = findPath(sim.world, Math.round(person.x), Math.round(person.y), spot.x, spot.y);
+      if (!path) {
+        sim.resetToIdle(person);
+        return;
+      }
+      person.path = path;
+      person.pathIdx = 0;
+    }
+    if (moveAlong(sim, person, seasonMult)) {
+      if (!atRect(person, rect)) {
+        person.path = null;
+        return;
+      }
+      task.stage = 'working';
+    }
+    return;
+  }
+  workField(sim, field, 1);
 }
 
 // --------------------------------------------------------------------
@@ -446,5 +699,6 @@ function updateExtract(sim: Simulation, person: Person, seasonMult: number): voi
     }
   }
   stockAdd(building.stock, def.produces!, 1);
+  sim.recordProduction(def.produces!, 1);
   task.workTicks = (def.cycleSeconds ?? 15) * TICKS_PER_SECOND;
 }

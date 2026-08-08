@@ -1,5 +1,7 @@
 import { Good, StockTable } from '../data/goodsData';
 import { BuildingType } from '../data/buildingData';
+import { RotationSlot } from '../data/cropsData';
+import { BackyardExtension } from '../data/economyData';
 
 export interface PathNode {
   x: number;
@@ -12,8 +14,9 @@ export type Task =
   | { kind: 'wander' }
   | {
       kind: 'haul';
-      /** Pickup source: production building buffer or storage. */
+      /** Pickup source: building id, or a field id when fromField is set. */
       fromId: number;
+      fromField?: boolean;
       /** Delivery target: storage building or construction site. */
       toId: number;
       good: Good;
@@ -27,7 +30,16 @@ export type Task =
       treeIdx: number;
       workTicks: number;
     }
-  | { kind: 'extract'; buildingId: number; stage: 'toBuilding' | 'working'; workTicks: number };
+  | { kind: 'extract'; buildingId: number; stage: 'toBuilding' | 'working'; workTicks: number }
+  | {
+      kind: 'gather';
+      hutId: number;
+      stage: 'toSpot' | 'gathering' | 'returning';
+      spotIdx: number;
+      workTicks: number;
+    }
+  | { kind: 'process'; buildingId: number; stage: 'toBuilding' | 'working'; workTicks: number; recipeIdx: number }
+  | { kind: 'farm'; fieldId: number; stage: 'toField' | 'working' };
 
 export interface Person {
   id: number;
@@ -51,7 +63,7 @@ export interface Household {
   memberIds: number[];
   /** Home plot id, or null while homeless. */
   plotId: number | null;
-  /** Production or storage building this family staffs, or null for general labour. */
+  /** Building this family staffs, or null for general labour. */
   workplaceId: number | null;
 }
 
@@ -76,10 +88,11 @@ export interface Building {
   reservedOut: number;
   /** Storage units already promised to construction deliveries. */
   reservedStock: StockTable;
+  /** Processing input larder and units already on their way to it. */
+  inputStock: StockTable;
+  inputInbound: StockTable;
   /** Family staffing a production building. */
   workerHouseholdId: number | null;
-  /** Production progress in ticks toward the next cycle. */
-  cycleTicks: number;
   /** Owning plot for houses. */
   plotId: number | null;
 }
@@ -93,6 +106,44 @@ export interface Plot {
   level: number;
   houseId: number;
   householdId: number | null;
+  extension: BackyardExtension | null;
+  /** Ticks until the backyard next produces. */
+  extensionTicks: number;
+}
+
+export type FieldPhase = 'fallow' | 'ploughing' | 'sowing' | 'growing' | 'ripe' | 'stubble';
+
+export interface Field {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: [RotationSlot, RotationSlot, RotationSlot];
+  slotIndex: number;
+  phase: FieldPhase;
+  /** Worker-ticks of progress in the current phase. */
+  workDone: number;
+  /** Harvested goods waiting for collection at the field edge. */
+  stock: StockTable;
+  reservedOut: number;
+  /** Ox currently ploughing here, if any. */
+  oxId: number | null;
+}
+
+export type OxState = 'stabled' | 'toField' | 'working' | 'returning';
+
+export interface Ox {
+  id: number;
+  postId: number;
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  state: OxState;
+  fieldId: number | null;
+  path: PathNode[] | null;
+  pathIdx: number;
 }
 
 export function stockGet(t: StockTable, g: Good): number {

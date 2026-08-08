@@ -1,6 +1,9 @@
 import { Terrain } from './terrain';
 import { BuildingType } from '../data/buildingData';
 import { RoadKind } from './world';
+import { RotationSlot } from '../data/cropsData';
+import { BackyardExtension } from '../data/economyData';
+import { Good } from '../data/goodsData';
 
 /**
  * All player input reaches the sim as commands stamped with the tick
@@ -15,6 +18,12 @@ export type Command =
   | { type: 'demolish'; buildingId: number }
   | { type: 'assignWorker'; buildingId: number }
   | { type: 'unassignWorker'; buildingId: number }
+  | { type: 'placeField'; x: number; y: number; w: number; h: number }
+  | { type: 'removeField'; fieldId: number }
+  | { type: 'setFieldRotation'; fieldId: number; rotation: [RotationSlot, RotationSlot, RotationSlot] }
+  | { type: 'setPlotExtension'; plotId: number; extension: BackyardExtension }
+  | { type: 'setHarvestCrunch'; on: boolean }
+  | { type: 'debugAddGood'; good: Good; qty: number }
   | { type: 'debugPaintTerrain'; x: number; y: number; terrain: Terrain }
   | { type: 'debugAdjustFertility'; x: number; y: number; crop: 'grain' | 'vegetable' | 'flax'; delta: number };
 

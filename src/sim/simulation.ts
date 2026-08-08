@@ -5,11 +5,14 @@ import { calendarAt, CalendarState, Season } from './calendar';
 import { Command, StampedCommand } from './commands';
 import { StateHasher } from './hash';
 import { Deposit, Terrain } from './terrain';
-import { Building, Household, Person, Plot, stockAdd, stockGet } from './entities';
+import { Building, Field, Household, Ox, Person, Plot, stockAdd, stockGet } from './entities';
 import { BUILDING_DATA, BuildingType, SiteRequirement } from '../data/buildingData';
-import { Good, GOOD_LIST, StockTable } from '../data/goodsData';
+import { FOOD_GOODS, Good, GOOD_LIST, GOODS, StockTable } from '../data/goodsData';
+import { Crop, FIELD_MAX_AREA, FIELD_MIN_SIZE } from '../data/cropsData';
 import {
+  BACKYARD_DATA,
   COBBLE_STONE_COST,
+  FOOD_PER_PERSON_PER_DAY,
   HOUSEHOLD_MAX_SIZE,
   HOUSEHOLD_MIN_SIZE,
   IMMIGRATION_INTERVAL_SECONDS,
@@ -21,9 +24,11 @@ import {
   START_HOUSEHOLDS,
   WOODCUTTER_RANGE,
 } from '../data/economyData';
-import { TICKS_PER_SECOND } from '../data/config';
+import { TICKS_PER_DAY, TICKS_PER_SECOND } from '../data/config';
 import { updatePeople } from './systems/people';
 import { assignJobs, ensureProductionWorkers } from './systems/jobs';
+import { updateFarming } from './systems/farming';
+import { updateBackyards } from './systems/backyards';
 
 export interface SimConfig {
   seed: number | string;
@@ -52,12 +57,23 @@ export class Simulation {
   households = new Map<number, Household>();
   buildings = new Map<number, Building>();
   plots = new Map<number, Plot>();
+  fields = new Map<number, Field>();
+  oxen = new Map<number, Ox>();
+
+  /** All-hands harvest: general labour joins the fields in autumn. */
+  harvestCrunch = false;
+
+  /** Cumulative production per good, for stats screens and tests. */
+  producedTotals: StockTable = {};
 
   private nextPersonId = 1;
   private nextHouseholdId = 1;
   private nextBuildingId = 1;
   private nextPlotId = 1;
+  private nextFieldId = 1;
+  private nextOxId = 1;
   private immigrationTicks = IMMIGRATION_INTERVAL_SECONDS * TICKS_PER_SECOND;
+  private foodDebt = 0;
 
   private pending: StampedCommand[] = [];
   private log: StampedCommand[] = [];
@@ -95,9 +111,12 @@ export class Simulation {
       this.execute(this.pending.shift()!.command);
     }
     this.updateImmigration();
+    updateFarming(this);
+    updateBackyards(this);
     ensureProductionWorkers(this);
     if (this.tick % JOB_SCAN_INTERVAL === 0) assignJobs(this);
     updatePeople(this);
+    this.consumeFood();
   }
 
   run(ticks: number): void {
@@ -215,9 +234,57 @@ export class Simulation {
         return this.adjacentDeposit(x, y, def.w, def.h, Deposit.Iron) !== -1;
       case 'gold':
         return this.adjacentDeposit(x, y, def.w, def.h, Deposit.Gold) !== -1;
+      case 'water':
+        return this.adjacentTerrainTile(x, y, def.w, def.h, [Terrain.Water, Terrain.Ford]) !== -1;
+      case 'hunting':
+        return this.nearestTerrainWithin(x + def.w / 2, y + def.h / 2, Terrain.HuntingGround, 12) !== -1;
+      case 'berries':
+        return this.nearestTerrainWithin(x + def.w / 2, y + def.h / 2, Terrain.BerryThicket, 12) !== -1;
       default:
         return true;
     }
+  }
+
+  /** A tile of any given terrain ringing the footprint, else -1. */
+  adjacentTerrainTile(x: number, y: number, w: number, h: number, kinds: Terrain[]): number {
+    for (let ty = y - 1; ty <= y + h; ty++) {
+      for (let tx = x - 1; tx <= x + w; tx++) {
+        const onEdge = tx === x - 1 || tx === x + w || ty === y - 1 || ty === y + h;
+        if (!onEdge || !this.world.inBounds(tx, ty)) continue;
+        if (kinds.includes(this.world.terrainAt(tx, ty))) return this.world.idx(tx, ty);
+      }
+    }
+    return -1;
+  }
+
+  /** Nearest tile of a terrain within range of a point, else -1. */
+  nearestTerrainWithin(cx: number, cy: number, terrain: Terrain, range: number): number {
+    let best = -1;
+    let bestDist = Infinity;
+    for (let ty = Math.max(0, Math.floor(cy - range)); ty <= Math.min(this.world.height - 1, Math.ceil(cy + range)); ty++) {
+      for (let tx = Math.max(0, Math.floor(cx - range)); tx <= Math.min(this.world.width - 1, Math.ceil(cx + range)); tx++) {
+        if (this.world.terrainAt(tx, ty) !== terrain) continue;
+        const d = (tx - cx) * (tx - cx) + (ty - cy) * (ty - cy);
+        if (d < bestDist && d <= range * range) {
+          bestDist = d;
+          best = this.world.idx(tx, ty);
+        }
+      }
+    }
+    return best;
+  }
+
+  canPlaceField(x: number, y: number, w: number, h: number): boolean {
+    if (w < FIELD_MIN_SIZE || h < FIELD_MIN_SIZE || w * h > FIELD_MAX_AREA) return false;
+    for (let ty = y; ty < y + h; ty++) {
+      for (let tx = x; tx < x + w; tx++) {
+        if (!this.world.inBounds(tx, ty)) return false;
+        if (!this.world.isBuildable(tx, ty)) return false;
+        const terr = this.world.terrainAt(tx, ty);
+        if (terr !== Terrain.Grass && terr !== Terrain.Meadow && terr !== Terrain.DryEarth) return false;
+      }
+    }
+    return true;
   }
 
   canPlacePlot(x: number, y: number, w: number, h: number): boolean {
@@ -298,9 +365,10 @@ export class Simulation {
     return result;
   }
 
-  storageAccepts(type: BuildingType, _good: Good): boolean {
-    // Granaries hold food, which arrives in M2; stockpiles hold all raw goods.
-    return type === BuildingType.Stockpile;
+  storageAccepts(type: BuildingType, good: Good): boolean {
+    if (type === BuildingType.Granary) return GOODS[good].isFood;
+    if (type === BuildingType.Stockpile) return !GOODS[good].isFood;
+    return false;
   }
 
   /** Total of a good across built storage buildings, for the top bar. */
@@ -359,9 +427,84 @@ export class Simulation {
         if (b) this.removeBuilding(b);
         break;
       }
+      case 'placeField': {
+        if (!this.canPlaceField(command.x, command.y, command.w, command.h)) return;
+        const field: Field = {
+          id: this.nextFieldId++,
+          x: command.x,
+          y: command.y,
+          w: command.w,
+          h: command.h,
+          rotation: [Crop.Wheat, 'fallow', 'fallow'],
+          slotIndex: 0,
+          phase: 'fallow',
+          workDone: 0,
+          stock: {},
+          reservedOut: 0,
+          oxId: null,
+        };
+        this.fields.set(field.id, field);
+        for (let ty = field.y; ty < field.y + field.h; ty++) {
+          for (let tx = field.x; tx < field.x + field.w; tx++) {
+            const i = this.world.idx(tx, ty);
+            this.world.fieldReserved[i] = field.id + 1;
+            this.world.markChanged(i);
+          }
+        }
+        break;
+      }
+      case 'removeField': {
+        const field = this.fields.get(command.fieldId);
+        if (!field) return;
+        if (field.oxId !== null) {
+          const ox = this.oxen.get(field.oxId);
+          if (ox) {
+            ox.fieldId = null;
+            ox.state = 'stabled';
+            ox.path = null;
+          }
+        }
+        for (let ty = field.y; ty < field.y + field.h; ty++) {
+          for (let tx = field.x; tx < field.x + field.w; tx++) {
+            const i = this.world.idx(tx, ty);
+            if (this.world.fieldReserved[i] === field.id + 1) {
+              this.world.fieldReserved[i] = 0;
+              this.world.markChanged(i);
+            }
+          }
+        }
+        this.fields.delete(field.id);
+        break;
+      }
+      case 'setFieldRotation': {
+        const field = this.fields.get(command.fieldId);
+        if (!field) return;
+        field.rotation = command.rotation;
+        break;
+      }
+      case 'setPlotExtension': {
+        const plot = this.plots.get(command.plotId);
+        if (!plot || plot.extension !== null) return;
+        const cost = BACKYARD_DATA[command.extension].costTimber;
+        if (!this.takeFromStorage(Good.Timber, cost)) return;
+        plot.extension = command.extension;
+        plot.extensionTicks = BACKYARD_DATA[command.extension].periodSeconds * TICKS_PER_SECOND;
+        break;
+      }
+      case 'setHarvestCrunch': {
+        this.harvestCrunch = command.on;
+        break;
+      }
+      case 'debugAddGood': {
+        const storages = this.storagesAccepting(command.good);
+        if (storages.length > 0) stockAdd(storages[0].stock, command.good, command.qty);
+        break;
+      }
       case 'assignWorker': {
         const b = this.buildings.get(command.buildingId);
-        if (!b || !b.built || BUILDING_DATA[b.type].kind !== 'production' || b.workerHouseholdId !== null) return;
+        const kind = b ? BUILDING_DATA[b.type].kind : 'storage';
+        const staffable = kind === 'production' || kind === 'processing' || kind === 'farm';
+        if (!b || !b.built || !staffable || b.workerHouseholdId !== null) return;
         for (const h of this.households.values()) {
           if (h.workplaceId === null) {
             h.workplaceId = b.id;
@@ -377,9 +520,10 @@ export class Simulation {
         const h = this.households.get(b.workerHouseholdId);
         if (h) {
           h.workplaceId = null;
-          const worker = this.people.get(h.memberIds[0]);
-          if (worker && (worker.task.kind === 'lumber' || worker.task.kind === 'extract')) {
-            this.resetToIdle(worker);
+          const workTasks = ['lumber', 'extract', 'gather', 'process', 'farm'];
+          for (const memberId of h.memberIds) {
+            const member = this.people.get(memberId);
+            if (member && workTasks.includes(member.task.kind)) this.resetToIdle(member);
           }
         }
         b.workerHouseholdId = null;
@@ -443,8 +587,9 @@ export class Simulation {
       stock: {},
       reservedOut: 0,
       reservedStock: {},
+      inputStock: {},
+      inputInbound: {},
       workerHouseholdId: null,
-      cycleTicks: 0,
       plotId: null,
     };
     this.buildings.set(b.id, b);
@@ -471,6 +616,8 @@ export class Simulation {
       level: 1,
       houseId: house.id,
       householdId: null,
+      extension: null,
+      extensionTicks: 0,
     };
     house.plotId = plot.id;
     this.plots.set(plot.id, plot);
@@ -500,6 +647,22 @@ export class Simulation {
   finishConstruction(b: Building): void {
     b.built = true;
     b.builderId = null;
+    if (b.type === BuildingType.HitchingPost) {
+      const spot = this.findWalkableNear(b.x + 1, b.y + b.h);
+      const ox: Ox = {
+        id: this.nextOxId++,
+        postId: b.id,
+        x: spot.x,
+        y: spot.y,
+        px: spot.x,
+        py: spot.y,
+        state: 'stabled',
+        fieldId: null,
+        path: null,
+        pathIdx: 0,
+      };
+      this.oxen.set(ox.id, ox);
+    }
     if (b.type === BuildingType.House && b.plotId !== null) {
       const plot = this.plots.get(b.plotId);
       if (plot) {
@@ -520,6 +683,17 @@ export class Simulation {
   }
 
   removeBuilding(b: Building): void {
+    if (b.type === BuildingType.HitchingPost) {
+      for (const ox of [...this.oxen.values()]) {
+        if (ox.postId === b.id) {
+          if (ox.fieldId !== null) {
+            const field = this.fields.get(ox.fieldId);
+            if (field && field.oxId === ox.id) field.oxId = null;
+          }
+          this.oxen.delete(ox.id);
+        }
+      }
+    }
     for (let ty = b.y; ty < b.y + b.h; ty++) {
       for (let tx = b.x; tx < b.x + b.w; tx++) {
         const i = this.world.idx(tx, ty);
@@ -554,6 +728,10 @@ export class Simulation {
     }
     // Anyone working this building resets next people update.
     this.buildings.delete(b.id);
+  }
+
+  recordProduction(good: Good, qty: number): void {
+    stockAdd(this.producedTotals, good, qty);
   }
 
   resetToIdle(person: Person): void {
@@ -597,6 +775,39 @@ export class Simulation {
     if (house && house.built) household.plotId = openPlot.id;
   }
 
+  /** Continuous eating from granaries; hunger has no teeth until M3. */
+  private consumeFood(): void {
+    this.foodDebt += (this.people.size * FOOD_PER_PERSON_PER_DAY) / TICKS_PER_DAY;
+    if (this.foodDebt < 1) return;
+    const want = Math.floor(this.foodDebt);
+    let eaten = 0;
+    for (const b of this.buildings.values()) {
+      if (eaten >= want) break;
+      if (!b.built || b.type !== BuildingType.Granary) continue;
+      for (const good of FOOD_GOODS) {
+        if (eaten >= want) break;
+        const have = stockGet(b.stock, good);
+        if (have <= 0) continue;
+        const take = Math.min(have, want - eaten);
+        stockAdd(b.stock, good, -take);
+        eaten += take;
+      }
+    }
+    // Unmet appetite is dropped for now; approval consequences in M3.
+    this.foodDebt -= want;
+  }
+
+  /** Total edible stock and how many days it lasts at current mouths. */
+  granaryStats(): { totalFood: number; daysRemaining: number } {
+    let totalFood = 0;
+    for (const b of this.buildings.values()) {
+      if (!b.built || b.type !== BuildingType.Granary) continue;
+      for (const good of FOOD_GOODS) totalFood += stockGet(b.stock, good);
+    }
+    const perDay = this.people.size * FOOD_PER_PERSON_PER_DAY;
+    return { totalFood, daysRemaining: perDay > 0 ? totalFood / perDay : Infinity };
+  }
+
   // ------------------------------------------------------------------
   // Hashing
 
@@ -605,7 +816,11 @@ export class Simulation {
     h.u32(this.tick);
     h.u32(this.rng.state);
     h.u32(this.nextPersonId).u32(this.nextHouseholdId).u32(this.nextBuildingId).u32(this.nextPlotId);
+    h.u32(this.nextFieldId).u32(this.nextOxId);
     h.u32(this.immigrationTicks);
+    h.u8(this.harvestCrunch ? 1 : 0);
+    h.f32(this.foodDebt);
+    hashStock(h, this.producedTotals);
     this.world.hashInto(h);
     for (const p of this.people.values()) {
       h.u32(p.id).u32(p.householdId).f32(p.x).f32(p.y);
@@ -622,9 +837,25 @@ export class Simulation {
       hashStock(h, b.delivered);
       hashStock(h, b.inbound);
       hashStock(h, b.reservedStock);
+      hashStock(h, b.inputStock);
+      hashStock(h, b.inputInbound);
     }
     for (const p of this.plots.values()) {
       h.u32(p.id).u32(p.x).u32(p.y).u8(p.w).u8(p.h).u8(p.level).u32(p.houseId).u32(p.householdId ?? 0);
+      h.u8(p.extension === null ? 0 : ['garden', 'coop', 'goatShed', 'orchard'].indexOf(p.extension) + 1);
+      h.u32(p.extensionTicks);
+    }
+    for (const f of this.fields.values()) {
+      h.u32(f.id).u32(f.x).u32(f.y).u8(f.w).u8(f.h).u8(f.slotIndex);
+      h.u8(['fallow', 'ploughing', 'sowing', 'growing', 'ripe', 'stubble'].indexOf(f.phase));
+      for (const slot of f.rotation) h.u8(slot === 'fallow' ? 255 : slot);
+      h.f32(f.workDone).u8(f.reservedOut).u32(f.oxId ?? 0);
+      hashStock(h, f.stock);
+    }
+    for (const ox of this.oxen.values()) {
+      h.u32(ox.id).u32(ox.postId).f32(ox.x).f32(ox.y);
+      h.u8(['stabled', 'toField', 'working', 'returning'].indexOf(ox.state));
+      h.u32(ox.fieldId ?? 0);
     }
     return h.value;
   }
@@ -648,6 +879,12 @@ function taskKindId(task: Person['task']): number {
       return 4;
     case 'extract':
       return 5;
+    case 'gather':
+      return 6;
+    case 'process':
+      return 7;
+    case 'farm':
+      return 8;
   }
 }
 
@@ -660,7 +897,12 @@ function taskStageId(task: Person['task']): number {
     case 'lumber':
       return task.stage === 'toTree' ? 0 : task.stage === 'chopping' ? 1 : 2;
     case 'extract':
+    case 'process':
       return task.stage === 'toBuilding' ? 0 : 1;
+    case 'gather':
+      return task.stage === 'toSpot' ? 0 : task.stage === 'gathering' ? 1 : 2;
+    case 'farm':
+      return task.stage === 'toField' ? 0 : 1;
     default:
       return 0;
   }

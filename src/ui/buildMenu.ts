@@ -24,6 +24,9 @@ export class BuildMenu {
     this.addButton('Plot', 'Burgage plot. Drag a rectangle beside a road; a family will build a home (2 timber).', 'plot', () =>
       this.input.setMode({ kind: 'plot' }),
     );
+    this.addButton('Field', 'Field. Drag a rectangle of open ground, then set its crop rotation.', 'field', () =>
+      this.input.setMode({ kind: 'field' }),
+    );
     for (const type of PLACEABLE_BUILDINGS) {
       const def = BUILDING_DATA[type];
       const costs = GOOD_LIST.filter((g) => stockGet(def.cost, g) > 0)
@@ -53,9 +56,11 @@ export class BuildMenu {
           : 'road-cobbled'
         : mode.kind === 'plot'
           ? 'plot'
-          : mode.kind === 'placeBuilding'
-            ? `b${mode.building}`
-            : '';
+          : mode.kind === 'field'
+            ? 'field'
+            : mode.kind === 'placeBuilding'
+              ? `b${mode.building}`
+              : '';
     for (const btn of this.root.querySelectorAll('button')) {
       btn.classList.toggle('active', btn.dataset.mode === active);
     }

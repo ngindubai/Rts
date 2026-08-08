@@ -1,4 +1,4 @@
-import { CalendarState, SEASON_NAMES } from '../sim/calendar';
+import { CalendarState, Season, SEASON_NAMES } from '../sim/calendar';
 import { OverlayMode } from '../render/terrainRenderer';
 import { Simulation } from '../sim/simulation';
 import { Good, GOODS } from '../data/goodsData';
@@ -12,7 +12,15 @@ export class TopBar {
   private overlayEl = document.getElementById('tb-overlay')!;
   private goodsEl = document.getElementById('tb-goods')!;
   private familiesEl = document.getElementById('tb-families')!;
+  private foodEl = document.getElementById('tb-food')!;
+  private crunchBtn = document.getElementById('tb-crunch') as HTMLButtonElement;
   private lastGoodsText = '';
+
+  constructor(sim: Simulation) {
+    this.crunchBtn.addEventListener('click', () => {
+      sim.issue({ type: 'setHarvestCrunch', on: !sim.harvestCrunch });
+    });
+  }
 
   update(sim: Simulation, calendar: CalendarState, speed: number, overlay: OverlayMode): void {
     this.calendarEl.textContent = `${SEASON_NAMES[calendar.season]}, day ${calendar.day}, year ${calendar.year}`;
@@ -41,5 +49,15 @@ export class TopBar {
       if (h.workplaceId !== null) assigned++;
     }
     this.familiesEl.textContent = `Families ${housed}/${sim.households.size} housed, ${assigned} working, ${sim.people.size} folk`;
+
+    const stats = sim.granaryStats();
+    const days = Number.isFinite(stats.daysRemaining) ? `${stats.daysRemaining.toFixed(0)}d` : '-';
+    this.foodEl.textContent = `Food ${stats.totalFood} (${days})`;
+    this.foodEl.classList.toggle('low', Number.isFinite(stats.daysRemaining) && stats.daysRemaining < 24);
+
+    const autumn = calendar.season === Season.Autumn;
+    this.crunchBtn.style.display = autumn || sim.harvestCrunch ? 'inline-block' : 'none';
+    this.crunchBtn.classList.toggle('active', sim.harvestCrunch);
+    this.crunchBtn.textContent = sim.harvestCrunch ? 'Harvest crunch: on' : 'All hands to the harvest';
   }
 }

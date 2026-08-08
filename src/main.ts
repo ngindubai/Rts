@@ -50,7 +50,7 @@ async function boot(): Promise<void> {
   const input = new InputController(sim, camera, app.canvas);
   worldLayer.addChild(input.preview);
 
-  const topBar = new TopBar();
+  const topBar = new TopBar(sim);
   new BuildMenu(input);
   const selectionPanel = new SelectionPanel(sim, input);
 

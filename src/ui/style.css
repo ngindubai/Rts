@@ -58,9 +58,52 @@ body {
 }
 
 #tb-goods,
-#tb-families {
+#tb-families,
+#tb-food {
   color: #d8ccb0;
   white-space: nowrap;
+}
+
+#tb-food.low {
+  color: #e0a050;
+  font-weight: bold;
+}
+
+#tb-crunch {
+  font-family: inherit;
+  font-size: 12px;
+  color: #e8dcc4;
+  background: #4a3f31;
+  border: 1px solid #6a5a45;
+  border-radius: 4px;
+  padding: 3px 8px;
+  cursor: pointer;
+  display: none;
+}
+
+#tb-crunch.active {
+  background: #7a6244;
+  border-color: #c9a566;
+}
+
+#selection select {
+  font-family: inherit;
+  font-size: 12px;
+  color: #e8dcc4;
+  background: #4a3f31;
+  border: 1px solid #6a5a45;
+  border-radius: 4px;
+  padding: 3px 4px;
+  margin: 2px 4px 2px 0;
+}
+
+#selection select.current {
+  border-color: #c9a566;
+}
+
+#selection .hint {
+  color: #a99c82;
+  font-size: 12px;
 }
 
 #buildmenu {

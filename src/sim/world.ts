@@ -34,6 +34,8 @@ export class World {
   occupancy: Uint32Array;
   /** Plot id + 1 reserving each tile (house and yard), 0 when free. */
   plotReserved: Uint32Array;
+  /** Field id + 1 covering each tile, 0 when free. Fields stay walkable. */
+  fieldReserved: Uint32Array;
 
   /**
    * Tiles whose appearance changed this frame, for the renderer to
@@ -56,6 +58,7 @@ export class World {
     this.traffic = new Uint16Array(n);
     this.occupancy = new Uint32Array(n);
     this.plotReserved = new Uint32Array(n);
+    this.fieldReserved = new Uint32Array(n);
   }
 
   idx(x: number, y: number): number {
@@ -84,6 +87,7 @@ export class World {
       this.depositAt(x, y) === Deposit.None &&
       this.occupancy[this.idx(x, y)] === 0 &&
       this.plotReserved[this.idx(x, y)] === 0 &&
+      this.fieldReserved[this.idx(x, y)] === 0 &&
       this.roads[this.idx(x, y)] === RoadKind.None
     );
   }

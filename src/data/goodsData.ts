@@ -1,26 +1,68 @@
-/** Goods that exist in the M1 economy. Later milestones extend this. */
+/** All goods in the economy. Indices are stable once shipped. */
 export enum Good {
   Timber = 0,
   Stone = 1,
   IronOre = 2,
   Gold = 3,
   Pitch = 4,
+  WheatSheaves = 5,
+  RyeSheaves = 6,
+  BarleySheaves = 7,
+  WheatGrain = 8,
+  RyeGrain = 9,
+  BarleyGrain = 10,
+  FlaxBundles = 11,
+  Vegetables = 12,
+  Flour = 13,
+  DarkFlour = 14,
+  Bread = 15,
+  DarkBread = 16,
+  Apples = 17,
+  Eggs = 18,
+  Cheese = 19,
+  Meat = 20,
+  Berries = 21,
+  Fish = 22,
+  Wool = 23,
 }
-
-export const GOOD_LIST: Good[] = [Good.Timber, Good.Stone, Good.IronOre, Good.Gold, Good.Pitch];
 
 export interface GoodDef {
   name: string;
   /** Colour used for carried-goods markers and stock icons. */
   colour: number;
+  /** Edible goods live in granaries and feed the population. */
+  isFood: boolean;
 }
 
 export const GOODS: Record<Good, GoodDef> = {
-  [Good.Timber]: { name: 'Timber', colour: 0x9a6b3f },
-  [Good.Stone]: { name: 'Stone', colour: 0xb9b9bf },
-  [Good.IronOre]: { name: 'Iron ore', colour: 0x9c5f43 },
-  [Good.Gold]: { name: 'Gold', colour: 0xd8b13c },
-  [Good.Pitch]: { name: 'Pitch', colour: 0x2f2b28 },
+  [Good.Timber]: { name: 'Timber', colour: 0x9a6b3f, isFood: false },
+  [Good.Stone]: { name: 'Stone', colour: 0xb9b9bf, isFood: false },
+  [Good.IronOre]: { name: 'Iron ore', colour: 0x9c5f43, isFood: false },
+  [Good.Gold]: { name: 'Gold', colour: 0xd8b13c, isFood: false },
+  [Good.Pitch]: { name: 'Pitch', colour: 0x2f2b28, isFood: false },
+  [Good.WheatSheaves]: { name: 'Wheat sheaves', colour: 0xd8c06a, isFood: false },
+  [Good.RyeSheaves]: { name: 'Rye sheaves', colour: 0xb8a45e, isFood: false },
+  [Good.BarleySheaves]: { name: 'Barley sheaves', colour: 0xc9b872, isFood: false },
+  [Good.WheatGrain]: { name: 'Wheat', colour: 0xe0c878, isFood: false },
+  [Good.RyeGrain]: { name: 'Rye', colour: 0xa89058, isFood: false },
+  [Good.BarleyGrain]: { name: 'Barley', colour: 0xd0bc80, isFood: false },
+  [Good.FlaxBundles]: { name: 'Flax', colour: 0x9ab0c4, isFood: false },
+  [Good.Vegetables]: { name: 'Vegetables', colour: 0x6fae4f, isFood: true },
+  [Good.Flour]: { name: 'Flour', colour: 0xf0e8d8, isFood: false },
+  [Good.DarkFlour]: { name: 'Dark flour', colour: 0xc0a888, isFood: false },
+  [Good.Bread]: { name: 'Bread', colour: 0xc89858, isFood: true },
+  [Good.DarkBread]: { name: 'Dark bread', colour: 0x9a7648, isFood: true },
+  [Good.Apples]: { name: 'Apples', colour: 0xc84848, isFood: true },
+  [Good.Eggs]: { name: 'Eggs', colour: 0xf0e0c0, isFood: true },
+  [Good.Cheese]: { name: 'Cheese', colour: 0xe8d070, isFood: true },
+  [Good.Meat]: { name: 'Meat', colour: 0xa84838, isFood: true },
+  [Good.Berries]: { name: 'Berries', colour: 0xa04a70, isFood: true },
+  [Good.Fish]: { name: 'Fish', colour: 0x7898b0, isFood: true },
+  [Good.Wool]: { name: 'Wool', colour: 0xe8e0d0, isFood: false },
 };
+
+export const GOOD_LIST: Good[] = Object.keys(GOODS).map((k) => Number(k) as Good);
+
+export const FOOD_GOODS: Good[] = GOOD_LIST.filter((g) => GOODS[g].isFood);
 
 export type StockTable = Partial<Record<Good, number>>;

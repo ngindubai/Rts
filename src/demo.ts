@@ -33,13 +33,41 @@ export function startDemo(sim: Simulation): () => void {
   const quarrySpot = findPlacementNear(sim, BuildingType.Quarry, nearestDeposit(sim, Deposit.Stone));
   if (quarrySpot) sim.issue({ type: 'placeBuilding', building: BuildingType.Quarry, ...quarrySpot }, 8);
 
+  // Farm district: farmhouse, granary, hitching post, and two fields.
+  const farmSpot = findPlacementNear(sim, BuildingType.Farmhouse, { x: baseX - 8, y: baseY - 6 });
+  if (farmSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.Farmhouse, ...farmSpot }, 10);
+  const granarySpot = findPlacementNear(sim, BuildingType.Granary, { x: baseX + 8, y: baseY });
+  if (granarySpot) sim.issue({ type: 'placeBuilding', building: BuildingType.Granary, ...granarySpot }, 12);
+  const postSpot = findPlacementNear(sim, BuildingType.HitchingPost, { x: baseX - 4, y: baseY - 4 });
+  if (postSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.HitchingPost, ...postSpot }, 14);
   // Staff production buildings as they finish; ids come from observed
-  // state so the script survives placement rejections.
+  // state so the script survives placement rejections. Fields are
+  // placed once the village footprint has settled, so their ground is
+  // validated against the real layout.
   const staffed = new Set<number>();
+  let fieldsPlaced = false;
   return () => {
+    if (!fieldsPlaced && sim.tick > 30) {
+      fieldsPlaced = true;
+      const spots: Array<{ x: number; y: number }> = [];
+      for (let r = 4; r < 30 && spots.length < 2; r++) {
+        for (let dy = -r; dy <= r && spots.length < 2; dy++) {
+          for (let dx = -r; dx <= r && spots.length < 2; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+            const x = baseX + dx;
+            const y = baseY + dy;
+            if (sim.canPlaceField(x, y, 5, 4) && !spots.some((s) => Math.abs(s.x - x) + Math.abs(s.y - y) < 8)) {
+              spots.push({ x, y });
+            }
+          }
+        }
+      }
+      for (const spot of spots) sim.issue({ type: 'placeField', ...spot, w: 5, h: 4 });
+    }
     for (const b of sim.buildings.values()) {
       const def = BUILDING_DATA[b.type];
-      if (def.kind === 'production' && b.built && b.workerHouseholdId === null && !staffed.has(b.id)) {
+      const staffable = def.kind === 'production' || def.kind === 'processing' || def.kind === 'farm';
+      if (staffable && b.built && b.workerHouseholdId === null && !staffed.has(b.id)) {
         staffed.add(b.id);
         sim.issue({ type: 'assignWorker', buildingId: b.id });
       }

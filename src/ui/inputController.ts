@@ -4,15 +4,21 @@ import { Camera } from '../render/camera';
 import { screenToTile, tileToScreen } from '../render/iso';
 import { BuildingType, BUILDING_DATA } from '../data/buildingData';
 import { RoadKind } from '../sim/world';
-import { Building, Person } from '../sim/entities';
+import { Building, Field, Person, Plot } from '../sim/entities';
 
 export type UiMode =
   | { kind: 'select' }
   | { kind: 'placeBuilding'; building: BuildingType }
   | { kind: 'road'; road: RoadKind }
-  | { kind: 'plot' };
+  | { kind: 'plot' }
+  | { kind: 'field' };
 
-export type Selection = { kind: 'building'; id: number } | { kind: 'person'; id: number } | null;
+export type Selection =
+  | { kind: 'building'; id: number }
+  | { kind: 'person'; id: number }
+  | { kind: 'field'; id: number }
+  | { kind: 'plot'; id: number }
+  | null;
 
 /**
  * Owns pointer interaction with the world: placement modes, drag
@@ -105,7 +111,8 @@ export class InputController {
         this.extendRoad(tile);
         break;
       }
-      case 'plot': {
+      case 'plot':
+      case 'field': {
         this.dragStart = tile;
         break;
       }
@@ -123,6 +130,12 @@ export class InputController {
       const rect = normalise(this.dragStart, this.hoverTile);
       if (this.sim.canPlacePlot(rect.x, rect.y, rect.w, rect.h)) {
         this.sim.issue({ type: 'placePlot', ...rect });
+      }
+      this.dragStart = null;
+    } else if (this.mode.kind === 'field' && this.dragStart && this.hoverTile) {
+      const rect = normalise(this.dragStart, this.hoverTile);
+      if (this.sim.canPlaceField(rect.x, rect.y, rect.w, rect.h)) {
+        this.sim.issue({ type: 'placeField', ...rect });
       }
       this.dragStart = null;
     } else {
@@ -154,7 +167,29 @@ export class InputController {
       return;
     }
     const b = this.sim.buildingAt(tile.x, tile.y);
-    this.setSelection(b ? { kind: 'building', id: b.id } : null);
+    if (b) {
+      // Houses select their whole plot for the extension panel.
+      if (b.plotId !== null) {
+        this.setSelection({ kind: 'plot', id: b.plotId });
+      } else {
+        this.setSelection({ kind: 'building', id: b.id });
+      }
+      return;
+    }
+    if (this.sim.world.inBounds(tile.x, tile.y)) {
+      const idx = this.sim.world.idx(tile.x, tile.y);
+      const fieldId = this.sim.world.fieldReserved[idx];
+      if (fieldId !== 0) {
+        this.setSelection({ kind: 'field', id: fieldId - 1 });
+        return;
+      }
+      const plotId = this.sim.world.plotReserved[idx];
+      if (plotId !== 0) {
+        this.setSelection({ kind: 'plot', id: plotId - 1 });
+        return;
+      }
+    }
+    this.setSelection(null);
   }
 
   private extendRoad(tile: { x: number; y: number }): void {
@@ -217,11 +252,26 @@ export class InputController {
         }
         break;
       }
+      case 'field': {
+        if (this.dragStart) {
+          const rect = normalise(this.dragStart, this.hoverTile);
+          drawRect(g, rect.x, rect.y, rect.w, rect.h, this.sim.canPlaceField(rect.x, rect.y, rect.w, rect.h));
+        } else {
+          drawRect(g, this.hoverTile.x, this.hoverTile.y, 3, 3, this.sim.canPlaceField(this.hoverTile.x, this.hoverTile.y, 3, 3));
+        }
+        break;
+      }
       case 'select': {
         const sel = this.selection;
         if (sel?.kind === 'building') {
           const b = this.sim.buildings.get(sel.id);
           if (b) outlineRect(g, b.x, b.y, b.w, b.h);
+        } else if (sel?.kind === 'field') {
+          const f = this.sim.fields.get(sel.id);
+          if (f) outlineRect(g, f.x, f.y, f.w, f.h);
+        } else if (sel?.kind === 'plot') {
+          const p = this.sim.plots.get(sel.id);
+          if (p) outlineRect(g, p.x, p.y, p.w, p.h);
         }
         break;
       }
@@ -234,6 +284,14 @@ export class InputController {
 
   selectedPerson(): Person | null {
     return this.selection?.kind === 'person' ? (this.sim.people.get(this.selection.id) ?? null) : null;
+  }
+
+  selectedField(): Field | null {
+    return this.selection?.kind === 'field' ? (this.sim.fields.get(this.selection.id) ?? null) : null;
+  }
+
+  selectedPlot(): Plot | null {
+    return this.selection?.kind === 'plot' ? (this.sim.plots.get(this.selection.id) ?? null) : null;
   }
 }
 

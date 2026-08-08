@@ -33,3 +33,19 @@ Noted for later, not fixed now:
 - People overlap on busy tiles; local avoidance is queued behind combat movement work (M6).
 - Production buildings idle silently when their deposit or tree supply runs out; needs an advisor toast once those land in M9, and a worker-idle icon sooner.
 - The lone production worker walks a long way when camps sit far from the village; ox carts and market porters (M2, M3) will absorb most of this.
+
+## M2
+
+Playtested via the extended demo (`?demo=1`: farm district with farmhouse, granary, hitching post and two fields) plus the headless farming suite covering the full year cycle, threshing, fertility drain and restoration, the bread chain, ox ploughing speed and backyard trickle.
+
+Findings, worst first:
+
+1. **Processing buffers locked up after five hauls.** Buffer pickups from processing buildings decremented the wrong reservation counter, leaking `reservedOut` until the mill and bakery jammed with full buffers. Caught by the bread-chain test; fixed by keying the reservation path on the storage kind.
+2. **Demo fields never appeared.** Field spots were validated at tick 0 but issued at tick 16, by which time roads, plots and buildings had claimed the ground and validation rejected them. Fixed: the demo driver places fields after the village footprint settles.
+3. **Tests asserting on net stock were flaky by design.** The village eats food as fast as trickle sources produce it, so "stock grew" assertions failed while the sim behaved correctly. Fixed by adding cumulative production statistics and asserting on those.
+
+Noted for later, not fixed now:
+
+- Field work shows no walking between tiles; workers stand at one spot while progress fills. Acceptable at placeholder art level; revisit in the M9 life pass.
+- With no consequence for hunger yet, an empty granary reads as a broken system rather than a crisis. M3's approval wiring fixes the read.
+- The lone starting stockpile means early cobbling and every haul cross the map centre; a second stockpile placement is a natural early player move worth teaching in the tutorial.

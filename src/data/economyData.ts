@@ -41,3 +41,19 @@ export const JOB_SCAN_INTERVAL = 10;
 /** Idle wander pause range, in seconds. */
 export const WANDER_MIN_SECONDS = 3;
 export const WANDER_MAX_SECONDS = 9;
+
+/** Food eaten per person per calendar day (provisional; day is 20s). */
+export const FOOD_PER_PERSON_PER_DAY = 0.1;
+
+/** Processing buildings keep this many cycles of inputs on hand. */
+export const PROCESSOR_INPUT_CYCLES = 3;
+
+/** Backyard extensions: cost and trickle output period (seconds). */
+export const BACKYARD_DATA = {
+  garden: { name: 'Vegetable garden', costTimber: 1, periodSeconds: 40, qty: 1 },
+  coop: { name: 'Chicken coop', costTimber: 2, periodSeconds: 45, qty: 1 },
+  goatShed: { name: 'Goat shed', costTimber: 3, periodSeconds: 55, qty: 1 },
+  orchard: { name: 'Apple orchard', costTimber: 2, periodSeconds: 30, qty: 2 },
+} as const;
+
+export type BackyardExtension = keyof typeof BACKYARD_DATA;
