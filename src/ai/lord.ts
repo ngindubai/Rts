@@ -17,6 +17,7 @@ import { WALL_DATA, WallKind, TrapKind, MoatState } from '../data/castleData';
 import { ENGINES, EngineType } from '../data/siegeData';
 import { TICKS_PER_SECOND } from '../data/config';
 import { Season } from '../sim/calendar';
+import { findPath } from '../sim/path';
 
 export type LordPhase = 'develop' | 'fortify' | 'raid' | 'siege' | 'defend' | 'rebuild';
 
@@ -844,7 +845,18 @@ function launchSiege(sim: Simulation, lord: Lord): void {
   // and the war never ends.
   ensureBreachingMeans(sim, lord, wallIdx);
 
-  const enemyLord = enemyLordUnit(sim, target.faction);
+  // Where the host can actually stand. Ordering men to a tile inside
+  // the enemy's walls fails to path, the order is dropped the same
+  // tick, and the army stands still for the whole war. So the lord
+  // picks the closest point to the enemy it can genuinely reach and
+  // marches on that; when the wall comes down, the next order walks
+  // them in.
+  const staging = reachableApproach(sim, lord, target.x, target.y);
+  if (!staging) {
+    lord.attacking = false;
+    return;
+  }
+
   for (const unit of going) {
     if (unit.order.kind === 'attack' || unit.order.kind === 'attackBuilding') continue;
     unit.stance = 'aggressive';
@@ -857,15 +869,10 @@ function launchSiege(sim: Simulation, lord: Lord): void {
       sim.sendLadderman(unit, wallIdx);
       continue;
     }
-    // Cut the head off: the enemy Lord ends the war, nothing else does.
-    if (enemyLord && sim.wayInIsOpen(target.x, target.y, unit)) {
-      unit.order = { kind: 'attack', targetId: enemyLord.id };
-      unit.path = null;
-      continue;
-    }
-    const spot = sim.findWalkableNear(target.x, target.y);
-    unit.order = { kind: 'move', tx: spot.x, ty: spot.y, attackMove: true };
+    if (unit.order.kind === 'move' && unit.path !== null) continue;
+    unit.order = { kind: 'move', tx: staging.x, ty: staging.y, attackMove: true };
     unit.path = null;
+    unit.pathIdx = 0;
   }
 
   if (!lord.attacking) {
@@ -877,10 +884,23 @@ function launchSiege(sim: Simulation, lord: Lord): void {
   }
 }
 
-/** The enemy's Lord unit, the only thing that actually ends a war. */
-function enemyLordUnit(sim: Simulation, faction: number): Unit | null {
-  for (const unit of sim.units.values()) {
-    if (unit.faction === faction && unit.type === UnitType.Lord) return unit;
+/**
+ * The closest tile to an enemy's hall that this lord's men can really
+ * walk to. Costs one path search per decision, not one per soldier.
+ */
+function reachableApproach(sim: Simulation, lord: Lord, tx: number, ty: number): { x: number; y: number } | null {
+  const from = sim.findWalkableNear(lord.hx, lord.hy);
+  const dx = lord.hx - tx;
+  const dy = lord.hy - ty;
+  const len = Math.hypot(dx, dy) || 1;
+  // Try the hall itself, then step back towards home until a route
+  // exists: outside the gate is a perfectly good place to form up.
+  for (let back = 0; back <= 22; back += 2) {
+    const px = Math.round(tx + (dx / len) * back);
+    const py = Math.round(ty + (dy / len) * back);
+    if (!sim.world.inBounds(px, py)) continue;
+    const spot = sim.findWalkableNear(px, py);
+    if (findPath(sim.world, from.x, from.y, spot.x, spot.y, { hostile: lord.faction !== 0 })) return spot;
   }
   return null;
 }
