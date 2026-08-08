@@ -380,3 +380,34 @@ body {
   border-color: #8a4a4a;
 }
 
+
+#tb-army {
+  color: #d8ccb0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#tb-army:hover {
+  color: #f2e3bd;
+}
+
+#selbox {
+  position: fixed;
+  border: 1px solid #7ce87c;
+  background: rgba(124, 232, 124, 0.12);
+  pointer-events: none;
+  display: none;
+  z-index: 9;
+}
+
+.recruit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.overlay-panel h4 {
+  color: #d8ccb0;
+  margin: 10px 0 5px;
+}

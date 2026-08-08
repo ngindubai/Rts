@@ -5,6 +5,8 @@ import { RotationSlot } from '../data/cropsData';
 import { BackyardExtension } from '../data/economyData';
 import { Good } from '../data/goodsData';
 import { TrapKind, WallKind } from '../data/castleData';
+import { UnitType } from '../data/unitData';
+import { Stance } from './entities';
 
 /**
  * All player input reaches the sim as commands stamped with the tick
@@ -37,6 +39,16 @@ export type Command =
   | { type: 'designateMoat'; tiles: Array<{ x: number; y: number }> }
   | { type: 'placeTrap'; kind: TrapKind; tiles: Array<{ x: number; y: number }> }
   | { type: 'toggleGateLock'; buildingId: number }
+  | { type: 'recruit'; unit: UnitType }
+  | { type: 'musterMilitia'; count: number }
+  | { type: 'disbandMilitia' }
+  | { type: 'orderMove'; unitIds: number[]; x: number; y: number; attackMove: boolean }
+  | { type: 'orderAttack'; unitIds: number[]; targetId: number }
+  | { type: 'orderAttackBuilding'; unitIds: number[]; buildingId: number }
+  | { type: 'orderPatrol'; unitIds: number[]; x: number; y: number }
+  | { type: 'orderStop'; unitIds: number[] }
+  | { type: 'setStance'; unitIds: number[]; stance: Stance }
+  | { type: 'setControlGroup'; unitIds: number[]; group: number }
   | { type: 'debugAddGood'; good: Good; qty: number }
   | { type: 'debugPaintTerrain'; x: number; y: number; terrain: Terrain }
   | { type: 'debugAdjustFertility'; x: number; y: number; crop: 'grain' | 'vegetable' | 'flax'; delta: number };

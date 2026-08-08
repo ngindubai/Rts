@@ -22,13 +22,17 @@ export class TopBar {
   private lastGoodsText = '';
   private approvalTrendSample = 50;
 
+  private armyEl = document.getElementById('tb-army')!;
+
   constructor(
     sim: Simulation,
     onApprovalClick?: () => void,
     onSettlementClick?: () => void,
     onLedgersClick?: () => void,
+    onArmyClick?: () => void,
   ) {
     this.ledgersEl.addEventListener('click', () => onLedgersClick?.());
+    this.armyEl.addEventListener('click', () => onArmyClick?.());
     this.crunchBtn.addEventListener('click', () => {
       sim.issue({ type: 'setHarvestCrunch', on: !sim.harvestCrunch });
     });
@@ -91,5 +95,14 @@ export class TopBar {
     if (Number(this.rationsEl.value) !== sim.rations) this.rationsEl.value = String(sim.rations);
 
     this.ledgersEl.textContent = `Treasury ${sim.treasury}  Purse ${sim.purse}`;
+
+    let soldiers = 0;
+    let militia = 0;
+    for (const unit of sim.units.values()) {
+      if (unit.faction !== 0) continue;
+      soldiers++;
+      if (unit.militia) militia++;
+    }
+    this.armyEl.textContent = `Host ${soldiers}${militia > 0 ? ` (${militia} levy)` : ''}`;
   }
 }

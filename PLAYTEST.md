@@ -96,3 +96,20 @@ Noted for later, not fixed now:
 - Demo tower placements silently fail when ground is unsuitable, so the scripted castle sometimes shows two towers instead of three. Player-facing placement shows a red ghost, so this is a demo-script gap, not a UX one.
 - Wall segments do not yet join into corner pieces; each tile draws its own block. Fine at this fidelity, worth a connectivity-aware sprite set in the M9 art pass.
 - Nothing can breach a wall yet, so a full circuit makes the village invulnerable to bandits. Correct for M5; sieges arrive in M7.
+
+## M6
+
+Playtested via the demo (armoury, barracks and ten recruited soldiers behind the castle circuit) plus the combat suite (15 tests) and the balance harness (13x13 matrix, 40 seeds per cell).
+
+Findings, worst first:
+
+1. **The balance harness measured nothing until its methodology was fixed.** Every cell read 0 or 100 per cent. Three causes, all real: routed units were counted as casualties so a morale wobble read as annihilation; the arena was too small for bows to get more than two volleys; and with no per-run variation a modest edge always compounded into total victory. Fixed all three, then tuned the roster over eight passes until all seven counter-web claims sat in the 65 to 80 per cent band.
+2. **Morale could never trigger a rout.** Courage recovery ran before the rout check, so a unit at zero was lifted back above it in the same tick and never broke. Caught by the morale test; fixed by checking the break first.
+3. **Full mobilisation was impossible.** The levy took at most one member per household in a single pass, so calling the whole levy of a five-family village raised five men and barely dented output. Fixed with repeated sweeps, which makes the militia trade-off measurable (and tested).
+
+Noted for later, not fixed now:
+
+- 99 of 156 matchups still fall outside the 20 to 80 per cent band. Many are structural: horse archers and fire throwers are kiting and area-denial specialists that a stand-and-fight arena cannot represent, and slaves and slingers are meant to lose head-on. Narrowing this needs harness modes for harassment and economy raiding, which belongs with the AI work in M8.
+- The demo's scripted driver runs once per frame rather than per tick, so its timings differ between the browser and headless runs; troops appear later in-browser. Harmless for a playtest script, but the tutorial scenario in M9 should be tick-scheduled.
+- Units have no local avoidance and stack on the same tile in melee. It reads acceptably at this zoom but wants flow-field or boids separation before the 800-unit performance target.
+- Wall tops are not yet a second walkable layer, so archers must be placed on wall tiles by other means. That lands with the siege work in M7.

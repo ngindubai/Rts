@@ -4,7 +4,7 @@ import { Camera } from '../render/camera';
 import { screenToTile, tileToScreen } from '../render/iso';
 import { BuildingType, BUILDING_DATA } from '../data/buildingData';
 import { RoadKind } from '../sim/world';
-import { Building, Field, Person, Plot } from '../sim/entities';
+import { Building, Field, Person, Plot, Stance } from '../sim/entities';
 import {
   CRENELLATION_COST,
   MoatState,
@@ -45,6 +45,7 @@ export type Selection =
   | { kind: 'person'; id: number }
   | { kind: 'field'; id: number }
   | { kind: 'plot'; id: number }
+  | { kind: 'units' }
   | null;
 
 /**
@@ -61,6 +62,14 @@ export class InputController {
   private roadSeen = new Set<number>();
   private lastRoadTile: { x: number; y: number } | null = null;
   private hoverTile: { x: number; y: number } | null = null;
+
+  /** Selected soldier ids; the box-select and control groups feed this. */
+  readonly selectedUnits = new Set<number>();
+  private boxStartScreen: { x: number; y: number } | null = null;
+  private boxNowScreen: { x: number; y: number } | null = null;
+  /** Screen-space selection box for the overlay to draw. */
+  selectionBox: { x: number; y: number; w: number; h: number } | null = null;
+  private shiftHeld = false;
 
   onModeChange: (() => void) | null = null;
   onSelectionChange: (() => void) | null = null;
@@ -104,6 +113,17 @@ export class InputController {
       if (this.dragStart && isPaintMode(this.mode) && this.hoverTile) {
         this.extendRoad(this.hoverTile);
       }
+      if (this.boxStartScreen) {
+        this.boxNowScreen = { x: e.clientX, y: e.clientY };
+        const a = this.boxStartScreen;
+        const b = this.boxNowScreen;
+        this.selectionBox = {
+          x: Math.min(a.x, b.x),
+          y: Math.min(a.y, b.y),
+          w: Math.abs(a.x - b.x),
+          h: Math.abs(a.y - b.y),
+        };
+      }
     });
     window.addEventListener('pointerup', (e) => {
       if (e.button === 0) this.onLeftUp();
@@ -111,14 +131,56 @@ export class InputController {
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') this.setMode({ kind: 'select' });
+      if (e.key === 'Shift') this.shiftHeld = true;
+      // Control groups: ctrl+digit assigns, digit alone recalls.
+      const digit = Number(e.key);
+      if (Number.isInteger(digit) && digit >= 1 && digit <= 9) {
+        if (e.ctrlKey || e.metaKey) {
+          this.sim.issue({ type: 'setControlGroup', unitIds: [...this.selectedUnits], group: digit });
+          e.preventDefault();
+        } else if (e.altKey) {
+          this.recallGroup(digit);
+        }
+      }
+      if (e.key === 'a' || e.key === 'A') this.pendingAttackMove = true;
+      if (e.key === 's' || e.key === 'S') {
+        this.sim.issue({ type: 'orderStop', unitIds: [...this.selectedUnits] });
+      }
+      if (e.key === 'p' || e.key === 'P') this.pendingPatrol = true;
+      if (e.key === 'z' || e.key === 'Z') this.cycleStance();
     });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'Shift') this.shiftHeld = false;
+    });
+  }
+
+  private pendingAttackMove = false;
+  private pendingPatrol = false;
+
+  private recallGroup(group: number): void {
+    this.selectedUnits.clear();
+    for (const unit of this.sim.units.values()) {
+      if (unit.faction === 0 && unit.group === group) this.selectedUnits.add(unit.id);
+    }
+    if (this.selectedUnits.size > 0) this.setSelection({ kind: 'units' });
+  }
+
+  private cycleStance(): void {
+    if (this.selectedUnits.size === 0) return;
+    const first = this.sim.units.get([...this.selectedUnits][0]);
+    const order: Stance[] = ['aggressive', 'defensive', 'standGround'];
+    const next = order[(order.indexOf(first?.stance ?? 'aggressive') + 1) % order.length];
+    this.sim.issue({ type: 'setStance', unitIds: [...this.selectedUnits], stance: next });
   }
 
   private onLeftDown(e: PointerEvent): void {
     const tile = this.tileAtScreen(e.clientX, e.clientY);
     switch (this.mode.kind) {
       case 'select': {
-        this.selectAt(tile);
+        // Begin a drag box; a click without drag falls through to a
+        // single pick on release.
+        this.boxStartScreen = { x: e.clientX, y: e.clientY };
+        this.boxNowScreen = { x: e.clientX, y: e.clientY };
         break;
       }
       case 'placeBuilding': {
@@ -190,21 +252,102 @@ export class InputController {
         this.sim.issue({ type: 'placeField', ...rect });
       }
       this.dragStart = null;
+    } else if (this.boxStartScreen && this.boxNowScreen) {
+      const dragged = Math.hypot(this.boxNowScreen.x - this.boxStartScreen.x, this.boxNowScreen.y - this.boxStartScreen.y);
+      if (dragged > 6) this.boxSelect();
+      else this.selectAt(this.tileAtScreen(this.boxNowScreen.x, this.boxNowScreen.y));
+      this.boxStartScreen = null;
+      this.boxNowScreen = null;
+      this.selectionBox = null;
     } else {
       this.dragStart = null;
     }
   }
 
-  private onRightClick(_e: MouseEvent): void {
+  /** Selects every friendly soldier inside the drag box. */
+  private boxSelect(): void {
+    const box = this.selectionBox;
+    if (!box) return;
+    if (!this.shiftHeld) this.selectedUnits.clear();
+    const topLeft = this.tileAtScreenExact(box.x, box.y);
+    const bottomRight = this.tileAtScreenExact(box.x + box.w, box.y + box.h);
+    const topRight = this.tileAtScreenExact(box.x + box.w, box.y);
+    const bottomLeft = this.tileAtScreenExact(box.x, box.y + box.h);
+    const minX = Math.min(topLeft.x, bottomRight.x, topRight.x, bottomLeft.x);
+    const maxX = Math.max(topLeft.x, bottomRight.x, topRight.x, bottomLeft.x);
+    const minY = Math.min(topLeft.y, bottomRight.y, topRight.y, bottomLeft.y);
+    const maxY = Math.max(topLeft.y, bottomRight.y, topRight.y, bottomLeft.y);
+    for (const unit of this.sim.units.values()) {
+      if (unit.faction !== 0) continue;
+      if (unit.x >= minX && unit.x <= maxX && unit.y >= minY && unit.y <= maxY) this.selectedUnits.add(unit.id);
+    }
+    this.setSelection(this.selectedUnits.size > 0 ? { kind: 'units' } : null);
+  }
+
+  private tileAtScreenExact(sx: number, sy: number): { x: number; y: number } {
+    const world = this.camera.screenToWorld(sx, sy);
+    return screenToTile(world.x, world.y);
+  }
+
+  private onRightClick(e: MouseEvent): void {
     if (this.mode.kind !== 'select') {
       this.setMode({ kind: 'select' });
-    } else {
-      this.setSelection(null);
+      return;
     }
+    // With soldiers selected, right click issues the context order.
+    if (this.selectedUnits.size > 0) {
+      const tile = this.tileAtScreen(e.clientX, e.clientY);
+      const ids = [...this.selectedUnits];
+      const enemy = this.enemyAt(tile);
+      if (enemy) {
+        this.sim.issue({ type: 'orderAttack', unitIds: ids, targetId: enemy.id });
+      } else if (this.pendingPatrol) {
+        this.sim.issue({ type: 'orderPatrol', unitIds: ids, x: tile.x, y: tile.y });
+        this.pendingPatrol = false;
+      } else {
+        this.sim.issue({ type: 'orderMove', unitIds: ids, x: tile.x, y: tile.y, attackMove: this.pendingAttackMove });
+        this.pendingAttackMove = false;
+      }
+      return;
+    }
+    this.setSelection(null);
+  }
+
+  private enemyAt(tile: { x: number; y: number }): { id: number } | null {
+    let best: { id: number } | null = null;
+    let bestDist = 1.4;
+    for (const unit of this.sim.units.values()) {
+      if (unit.faction === 0) continue;
+      const d = Math.hypot(unit.x - tile.x, unit.y - tile.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = unit;
+      }
+    }
+    return best;
   }
 
   private selectAt(tile: { x: number; y: number }): void {
-    // People first (they are small); then buildings under the cursor.
+    // Soldiers take priority; a click on one selects just that soldier.
+    let bestUnit: { id: number } | null = null;
+    let bestUnitDist = 1.2;
+    for (const unit of this.sim.units.values()) {
+      if (unit.faction !== 0) continue;
+      const d = Math.hypot(unit.x - tile.x, unit.y - tile.y);
+      if (d < bestUnitDist) {
+        bestUnitDist = d;
+        bestUnit = unit;
+      }
+    }
+    if (bestUnit) {
+      if (!this.shiftHeld) this.selectedUnits.clear();
+      this.selectedUnits.add(bestUnit.id);
+      this.setSelection({ kind: 'units' });
+      return;
+    }
+    this.selectedUnits.clear();
+
+    // Villagers next (they are small); then buildings under the cursor.
     let bestPerson: Person | null = null;
     let bestDist = 1.2;
     for (const p of this.sim.people.values()) {

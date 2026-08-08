@@ -4,6 +4,7 @@ import { RoadKind } from './sim/world';
 import { Terrain, Deposit } from './sim/terrain';
 import { Good } from './data/goodsData';
 import { TrapKind, WallKind } from './data/castleData';
+import { UnitType } from './data/unitData';
 
 /**
  * Scripted demo scenario for playtesting (?demo=1): draws roads and
@@ -12,6 +13,9 @@ import { TrapKind, WallKind } from './data/castleData';
  * once per frame, which staffs buildings as they complete.
  */
 export function startDemo(sim: Simulation): () => void {
+  // The demo lord opens with a full purse so the martial quarter can
+  // put soldiers on the field within a minute of play.
+  sim.purse = 600;
   const stockpile = [...sim.buildings.values()][0];
   const baseX = stockpile ? stockpile.x : sim.startX;
   const baseY = stockpile ? stockpile.y : sim.startY;
@@ -43,6 +47,11 @@ export function startDemo(sim: Simulation): () => void {
   const postSpot = findPlacementNear(sim, BuildingType.HitchingPost, { x: baseX - 4, y: baseY - 4 });
   if (postSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.HitchingPost, ...postSpot }, 14);
 
+  // Martial quarter: the armoury now, the barracks once the village
+  // footprint has settled (it is large and needs a real gap).
+  const armourySpot = findPlacementNear(sim, BuildingType.Armoury, { x: baseX - 8, y: baseY + 2 });
+  if (armourySpot) sim.issue({ type: 'placeBuilding', building: BuildingType.Armoury, ...armourySpot }, 26);
+
   // Town services: market, well, splitting block for firewood.
   const marketSpot = findPlacementNear(sim, BuildingType.MarketSquare, { x: baseX - 4, y: baseY + 8 });
   if (marketSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.MarketSquare, ...marketSpot }, 18);
@@ -60,7 +69,27 @@ export function startDemo(sim: Simulation): () => void {
   let fieldsPlaced = false;
   let routeOpened = false;
   let castleBuilt = false;
+  let troopsRaised = false;
+  let barracksPlaced = false;
   return () => {
+    if (!barracksPlaced && sim.tick > 90) {
+      barracksPlaced = true;
+      const spot = findPlacementNear(sim, BuildingType.Barracks, { x: baseX - 2, y: baseY - 6 });
+      if (spot) sim.issue({ type: 'placeBuilding', building: BuildingType.Barracks, ...spot });
+    }
+    if (!troopsRaised && sim.tick > 400) {
+      const hasBarracks = [...sim.buildings.values()].some((b) => b.type === BuildingType.Barracks && b.built);
+      if (hasBarracks) {
+        troopsRaised = true;
+        sim.issue({ type: 'debugAddGood', good: Good.Spear, qty: 6 });
+        sim.issue({ type: 'debugAddGood', good: Good.Bow, qty: 6 });
+        sim.issue({ type: 'debugAddGood', good: Good.Sword, qty: 3 });
+        sim.issue({ type: 'debugAddGood', good: Good.MetalArmour, qty: 3 });
+        for (let i = 0; i < 4; i++) sim.issue({ type: 'recruit', unit: UnitType.Spearman }, sim.tick + 10 + i * 20);
+        for (let i = 0; i < 4; i++) sim.issue({ type: 'recruit', unit: UnitType.Archer }, sim.tick + 100 + i * 20);
+        for (let i = 0; i < 2; i++) sim.issue({ type: 'recruit', unit: UnitType.Swordsman }, sim.tick + 200 + i * 20);
+      }
+    }
     if (!castleBuilt && sim.tick > 60) {
       castleBuilt = true;
       buildDemoCastle(sim, baseX, baseY);

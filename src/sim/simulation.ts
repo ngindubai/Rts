@@ -46,7 +46,18 @@ import {
 } from '../data/castleData';
 import { TERRAIN_DATA } from '../data/terrainData';
 import { BANDIT_CAMPS_MAX, BANDIT_CAMPS_MIN, FIRST_RAID_SECONDS } from '../data/banditData';
-import { Bandit, BanditCamp, Caravan, TradeRule } from './entities';
+import { Bandit, BanditCamp, Caravan, Projectile, TradeRule, Unit } from './entities';
+import { ARMS_GOODS } from '../data/goodsData';
+import { MILITIA_COURAGE_MULT, UNITS, UnitType } from '../data/unitData';
+import { updateCombat } from './systems/combat';
+import {
+  disbandMilitia,
+  musterMilitia,
+  RecruitTicket,
+  startRecruit,
+  updateRecruitment,
+} from './systems/recruitment';
+import { APPROVAL } from '../data/approvalData';
 
 export interface SimConfig {
   seed: number | string;
@@ -113,6 +124,16 @@ export class Simulation {
   bandits = new Map<number, Bandit>();
   banditCamps = new Map<number, BanditCamp>();
 
+  /** Soldiers of every faction, plus projectiles in flight. */
+  units = new Map<number, Unit>();
+  projectiles = new Map<number, Projectile>();
+  recruitQueue: RecruitTicket[] = [];
+  /** Structure damage per building id; missing means undamaged. */
+  buildingDamage = new Map<number, number>();
+  wageDebt = 0;
+  /** Losses this game, for the defeat and victory screens. */
+  unitsLost = 0;
+
   private nextPersonId = 1;
   private nextHouseholdId = 1;
   private nextBuildingId = 1;
@@ -122,6 +143,12 @@ export class Simulation {
   private nextCaravanId = 1;
   private nextBanditId = 1;
   private nextCampId = 1;
+  private nextUnitId = 1;
+  private nextProjectileId = 1;
+
+  nextProjectileIdValue(): number {
+    return this.nextProjectileId++;
+  }
   private moatCache: number[] = [];
   private moatCacheTick = -1;
 
@@ -204,6 +231,132 @@ export class Simulation {
     updateHouseholds(this);
     updateTrade(this);
     updateBandits(this);
+    updateRecruitment(this);
+    updateCombat(this);
+  }
+
+  // ------------------------------------------------------------------
+  // Military support used by the combat and recruitment systems
+
+  spawnUnit(type: UnitType, faction: number, x: number, y: number, militia: boolean, householdId: number | null): Unit {
+    const def = UNITS[type];
+    const spot = this.findWalkableNear(x, y);
+    const unit: Unit = {
+      id: this.nextUnitId++,
+      type,
+      faction,
+      x: spot.x,
+      y: spot.y,
+      px: spot.x,
+      py: spot.y,
+      hp: def.hp,
+      courage: def.courage * (militia ? MILITIA_COURAGE_MULT : 1),
+      stance: 'aggressive',
+      order: { kind: 'idle' },
+      path: null,
+      pathIdx: 0,
+      cooldown: 0,
+      militia,
+      militiaHouseholdId: householdId,
+      group: 0,
+      onWall: false,
+      chargeDistance: 0,
+    };
+    this.units.set(unit.id, unit);
+    return unit;
+  }
+
+  retinueCount(): number {
+    let n = 0;
+    for (const u of this.units.values()) {
+      if (u.faction === 0 && u.type === UnitType.RetinueGuard) n++;
+    }
+    return n;
+  }
+
+  /** Where a faction's routed troops flee to. */
+  factionHome(faction: number): { x: number; y: number } {
+    if (faction === 0) {
+      for (const b of this.buildings.values()) {
+        if (b.built && (b.type === BuildingType.Barracks || b.type === BuildingType.Stockpile)) {
+          return this.findWalkableNear(b.x + b.w, b.y + b.h);
+        }
+      }
+      return this.findWalkableNear(this.startX, this.startY);
+    }
+    return this.findWalkableNear(this.startX, this.startY);
+  }
+
+  onUnitDeath(unit: Unit): void {
+    if (unit.faction === 0) {
+      this.unitsLost++;
+      // Losing neighbours to war grieves the whole settlement, and
+      // militia deaths cut deepest: those were working families.
+      this.grief += unit.militia ? APPROVAL.griefPerDeath : APPROVAL.griefPerDeath * 0.4;
+      if (unit.militia && unit.militiaHouseholdId !== null) {
+        const household = this.households.get(unit.militiaHouseholdId);
+        if (household && household.memberIds.length === 0) this.households.delete(household.id);
+      }
+    }
+  }
+
+  /** A surviving militiaman puts down his spear and goes back to work. */
+  returnMilitiaToHousehold(unit: Unit): void {
+    const householdId = unit.militiaHouseholdId;
+    if (householdId === null) return;
+    const household = this.households.get(householdId);
+    if (!household) return;
+    const spot = this.findWalkableNear(Math.round(unit.x), Math.round(unit.y));
+    const person: Person = {
+      id: this.nextPersonId++,
+      householdId: household.id,
+      x: spot.x,
+      y: spot.y,
+      px: spot.x,
+      py: spot.y,
+      task: { kind: 'idle', wanderTicks: 20 + this.rng.int(100) },
+      path: null,
+      pathIdx: 0,
+      carrying: null,
+      carryQty: 0,
+      lastTileIdx: this.world.idx(spot.x, spot.y),
+    };
+    this.people.set(person.id, person);
+    household.memberIds.push(person.id);
+  }
+
+  /** Structural damage; buildings collapse when their hit points run out. */
+  damageBuilding(building: Building, amount: number): void {
+    const def = BUILDING_DATA[building.type];
+    const maxHp = def.hp ?? 400;
+    const damage = (this.buildingDamage.get(building.id) ?? 0) + amount;
+    if (damage >= maxHp) {
+      this.buildingDamage.delete(building.id);
+      this.removeBuilding(building);
+      return;
+    }
+    this.buildingDamage.set(building.id, damage);
+  }
+
+  /** A unit stepping on a killing pit springs it. */
+  checkTrap(unit: Unit): void {
+    if (unit.faction === 0) return; // your own folk know where the pits are
+    const idx = this.world.idx(Math.round(unit.x), Math.round(unit.y));
+    if (this.world.traps[idx] === TrapKind.KillingPit) {
+      this.world.traps[idx] = TrapKind.None;
+      this.world.markChanged(idx);
+      unit.hp = 0;
+      this.onUnitDeath(unit);
+    }
+  }
+
+  unitsByIds(ids: readonly number[]): Unit[] {
+    const result: Unit[] = [];
+    for (const id of ids) {
+      const unit = this.units.get(id);
+      if (unit && unit.faction === 0) result.push(unit);
+    }
+    return result;
   }
 
   hasDev(nodeId: string): boolean {
@@ -520,8 +673,9 @@ export class Simulation {
   }
 
   storageAccepts(type: BuildingType, good: Good): boolean {
+    if (type === BuildingType.Armoury) return ARMS_GOODS.includes(good);
     if (type === BuildingType.Granary) return GOODS[good].isFood;
-    if (type === BuildingType.Stockpile) return !GOODS[good].isFood;
+    if (type === BuildingType.Stockpile) return !GOODS[good].isFood && !ARMS_GOODS.includes(good);
     return false;
   }
 
@@ -802,6 +956,77 @@ export class Simulation {
             this.world.gateState[this.world.idx(tx, ty)] = state;
           }
         }
+        break;
+      }
+      case 'recruit': {
+        startRecruit(this, command.unit);
+        break;
+      }
+      case 'musterMilitia': {
+        musterMilitia(this, command.count);
+        break;
+      }
+      case 'disbandMilitia': {
+        disbandMilitia(this);
+        break;
+      }
+      case 'orderMove': {
+        for (const unit of this.unitsByIds(command.unitIds)) {
+          unit.order = { kind: 'move', tx: command.x, ty: command.y, attackMove: command.attackMove };
+          unit.path = null;
+          unit.pathIdx = 0;
+        }
+        break;
+      }
+      case 'orderAttack': {
+        for (const unit of this.unitsByIds(command.unitIds)) {
+          unit.order = { kind: 'attack', targetId: command.targetId };
+          unit.path = null;
+          unit.pathIdx = 0;
+        }
+        break;
+      }
+      case 'orderAttackBuilding': {
+        for (const unit of this.unitsByIds(command.unitIds)) {
+          unit.order = { kind: 'attackBuilding', buildingId: command.buildingId };
+          unit.path = null;
+          unit.pathIdx = 0;
+        }
+        break;
+      }
+      case 'orderPatrol': {
+        for (const unit of this.unitsByIds(command.unitIds)) {
+          unit.order = {
+            kind: 'patrol',
+            ax: Math.round(unit.x),
+            ay: Math.round(unit.y),
+            bx: command.x,
+            by: command.y,
+            towardB: true,
+          };
+          unit.path = null;
+          unit.pathIdx = 0;
+        }
+        break;
+      }
+      case 'orderStop': {
+        for (const unit of this.unitsByIds(command.unitIds)) {
+          unit.order = { kind: 'idle' };
+          unit.path = null;
+          unit.pathIdx = 0;
+        }
+        break;
+      }
+      case 'setStance': {
+        for (const unit of this.unitsByIds(command.unitIds)) unit.stance = command.stance;
+        break;
+      }
+      case 'setControlGroup': {
+        // Assigning a group clears it from everyone else.
+        for (const unit of this.units.values()) {
+          if (unit.faction === 0 && unit.group === command.group) unit.group = 0;
+        }
+        for (const unit of this.unitsByIds(command.unitIds)) unit.group = command.group;
         break;
       }
       case 'debugAddGood': {
@@ -1242,6 +1467,17 @@ export class Simulation {
     for (const camp of this.banditCamps.values()) {
       h.u32(camp.id).u32(camp.x).u32(camp.y).u32(Math.max(0, camp.raidTicks)).u8(camp.alive ? 1 : 0);
     }
+    h.u32(this.nextUnitId).u32(this.nextProjectileId).f32(this.wageDebt).u32(this.unitsLost);
+    for (const u of this.units.values()) {
+      h.u32(u.id).u8(u.type).u8(u.faction).f32(u.x).f32(u.y).f32(u.hp).f32(u.courage);
+      h.u8(['aggressive', 'defensive', 'standGround'].indexOf(u.stance));
+      h.u8(orderKindId(u.order)).u32(u.cooldown).u8(u.militia ? 1 : 0).u8(u.group).u8(u.onWall ? 1 : 0);
+    }
+    for (const p of this.projectiles.values()) {
+      h.u32(p.id).f32(p.x).f32(p.y).f32(p.tx).f32(p.ty).f32(p.damage).u32(p.targetId);
+    }
+    for (const t of this.recruitQueue) h.u8(t.unitType).u32(t.ticksLeft).u32(t.buildingId);
+    for (const [id, damage] of this.buildingDamage) h.u32(id).f32(damage);
     this.world.hashInto(h);
     for (const p of this.people.values()) {
       h.u32(p.id).u32(p.householdId).f32(p.x).f32(p.y);
@@ -1288,6 +1524,23 @@ export class Simulation {
 
 function hashStock(h: StateHasher, t: StockTable): void {
   for (const g of GOOD_LIST) h.u32(stockGet(t, g));
+}
+
+function orderKindId(order: Unit['order']): number {
+  switch (order.kind) {
+    case 'idle':
+      return 0;
+    case 'move':
+      return 1;
+    case 'attack':
+      return 2;
+    case 'attackBuilding':
+      return 3;
+    case 'patrol':
+      return 4;
+    case 'rout':
+      return 5;
+  }
 }
 
 function taskKindId(task: Person['task']): number {

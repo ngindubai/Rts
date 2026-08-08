@@ -36,6 +36,16 @@ export enum Good {
   Malt = 33,
   Ale = 34,
   Honey = 35,
+  IronBars = 36,
+  Bow = 37,
+  Crossbow = 38,
+  Spear = 39,
+  Pike = 40,
+  Sword = 41,
+  Mace = 42,
+  MetalArmour = 43,
+  LeatherArmour = 44,
+  Horse = 45,
 }
 
 export interface GoodDef {
@@ -83,7 +93,30 @@ export const GOODS: Record<Good, GoodDef> = {
   [Good.Malt]: { name: 'Malt', colour: 0xc8a860, isFood: false },
   [Good.Ale]: { name: 'Ale', colour: 0xb87828, isFood: false },
   [Good.Honey]: { name: 'Honey', colour: 0xe8b838, isFood: true },
+  [Good.IronBars]: { name: 'Iron bars', colour: 0x8a8a94, isFood: false },
+  [Good.Bow]: { name: 'Bows', colour: 0xa88848, isFood: false },
+  [Good.Crossbow]: { name: 'Crossbows', colour: 0x8a7038, isFood: false },
+  [Good.Spear]: { name: 'Spears', colour: 0xb09868, isFood: false },
+  [Good.Pike]: { name: 'Pikes', colour: 0x98805a, isFood: false },
+  [Good.Sword]: { name: 'Swords', colour: 0xc0c0cc, isFood: false },
+  [Good.Mace]: { name: 'Maces', colour: 0x9a9aa4, isFood: false },
+  [Good.MetalArmour]: { name: 'Metal armour', colour: 0xb0b0bc, isFood: false },
+  [Good.LeatherArmour]: { name: 'Leather armour', colour: 0x8a5f3a, isFood: false },
+  [Good.Horse]: { name: 'Horses', colour: 0x8a6a48, isFood: false },
 };
+
+/** Arms and armour, stored in the armoury and drawn on recruitment. */
+export const ARMS_GOODS: Good[] = [
+  Good.Bow,
+  Good.Crossbow,
+  Good.Spear,
+  Good.Pike,
+  Good.Sword,
+  Good.Mace,
+  Good.MetalArmour,
+  Good.LeatherArmour,
+  Good.Horse,
+];
 
 /** Goods households burn for warmth; charcoal burns hotter and lasts longer. */
 export const FUEL_GOODS: Good[] = [Good.Firewood, Good.Charcoal];

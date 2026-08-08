@@ -2,6 +2,7 @@ import { Good, StockTable } from '../data/goodsData';
 import { BuildingType } from '../data/buildingData';
 import { RotationSlot } from '../data/cropsData';
 import { BackyardExtension } from '../data/economyData';
+import { DamageType, UnitType } from '../data/unitData';
 
 export interface PathNode {
   x: number;
@@ -170,6 +171,64 @@ export interface Ox {
   fieldId: number | null;
   path: PathNode[] | null;
   pathIdx: number;
+}
+
+export type Stance = 'aggressive' | 'defensive' | 'standGround';
+
+export type UnitOrder =
+  | { kind: 'idle' }
+  | { kind: 'move'; tx: number; ty: number; attackMove: boolean }
+  | { kind: 'attack'; targetId: number }
+  | { kind: 'attackBuilding'; buildingId: number }
+  | { kind: 'patrol'; ax: number; ay: number; bx: number; by: number; towardB: boolean }
+  | { kind: 'rout'; untilTick: number };
+
+export interface Unit {
+  id: number;
+  type: UnitType;
+  /** 0 is the player; 1+ are AI lords, 255 is neutral bandits. */
+  faction: number;
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  hp: number;
+  courage: number;
+  stance: Stance;
+  order: UnitOrder;
+  path: PathNode[] | null;
+  pathIdx: number;
+  /** Ticks until this unit may attack again. */
+  cooldown: number;
+  /** True for mustered villagers: weaker, and they go home after. */
+  militia: boolean;
+  /** Household to return to when the levy disbands. */
+  militiaHouseholdId: number | null;
+  /** Control group membership, 0 for none. */
+  group: number;
+  /** True while standing on a wall tile. */
+  onWall: boolean;
+  /** Distance covered while closing, for the knight's charge. */
+  chargeDistance: number;
+}
+
+export interface Projectile {
+  id: number;
+  faction: number;
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  tx: number;
+  ty: number;
+  /** Progress 0 to 1 along the arc, for the render height. */
+  t: number;
+  speed: number;
+  damage: number;
+  damageType: DamageType;
+  targetId: number;
+  /** Ranged shots from a wall carry the height bonus. */
+  fromWall: boolean;
 }
 
 export type CaravanState = 'loading' | 'outbound' | 'away' | 'returning' | 'unloading';

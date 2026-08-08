@@ -13,6 +13,8 @@ import { BuildMenu } from './ui/buildMenu';
 import { SelectionPanel } from './ui/selectionPanel';
 import { Panels } from './ui/panels';
 import { TradePanel } from './ui/tradePanel';
+import { ArmyPanel } from './ui/armyPanel';
+import { UnitRenderer } from './render/unitRenderer';
 import { InputController } from './ui/inputController';
 import { tileToScreen } from './render/iso';
 import { startDemo } from './demo';
@@ -50,6 +52,9 @@ async function boot(): Promise<void> {
   const entities = new EntityRenderer(sim);
   worldLayer.addChild(entities.container);
 
+  const units = new UnitRenderer(sim);
+  worldLayer.addChild(units.graphics);
+
   const coverage = new CoverageRenderer(sim);
   worldLayer.addChild(coverage.graphics);
 
@@ -62,24 +67,40 @@ async function boot(): Promise<void> {
 
   const panels = new Panels(sim);
   const tradePanel = new TradePanel(sim);
+  const armyPanel = new ArmyPanel(sim, input);
+  const closeOthers = () => {
+    tradePanel.open = false;
+    armyPanel.open = false;
+    panels.approvalOpen = false;
+    panels.devOpen = false;
+  };
   const topBar = new TopBar(
     sim,
     () => {
-      tradePanel.open = false;
-      panels.toggleApproval();
+      const was = panels.approvalOpen;
+      closeOthers();
+      panels.approvalOpen = !was;
     },
     () => {
-      tradePanel.open = false;
-      panels.toggleDev();
+      const was = panels.devOpen;
+      closeOthers();
+      panels.devOpen = !was;
     },
     () => {
-      panels.approvalOpen = false;
-      panels.devOpen = false;
-      tradePanel.toggle();
+      const was = tradePanel.open;
+      closeOthers();
+      tradePanel.open = !was;
+    },
+    () => {
+      const was = armyPanel.open;
+      closeOthers();
+      armyPanel.open = !was;
     },
   );
   const buildMenu = new BuildMenu(input);
   const selectionPanel = new SelectionPanel(sim, input);
+  selectionPanel.armySummary = () => armyPanel.selectionSummary();
+  const selBoxEl = document.getElementById('selbox')!;
 
   let speedIndex = 1;
   let pausedIndex = 1; // speed to restore when unpausing
@@ -139,13 +160,26 @@ async function boot(): Promise<void> {
 
     const alpha = speed === 0 ? 1 : Math.min(1, accumulator / TICK_MS);
     entities.update(alpha);
+    units.update(alpha, input.selectedUnits);
     coverage.update();
+
+    const box = input.selectionBox;
+    if (box) {
+      selBoxEl.style.display = 'block';
+      selBoxEl.style.left = `${box.x}px`;
+      selBoxEl.style.top = `${box.y}px`;
+      selBoxEl.style.width = `${box.w}px`;
+      selBoxEl.style.height = `${box.h}px`;
+    } else {
+      selBoxEl.style.display = 'none';
+    }
     input.updatePreview();
 
     topBar.update(sim, sim.calendar, GAME_SPEEDS[speedIndex], terrain.overlay);
     selectionPanel.update();
     panels.update();
     tradePanel.update();
+    armyPanel.update();
     buildMenu.update();
   });
 }

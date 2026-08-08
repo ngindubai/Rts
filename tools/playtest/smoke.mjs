@@ -43,7 +43,7 @@ await page.waitForFunction(() => (document.getElementById('tb-calendar')?.textCo
 await page.keyboard.press('3');
 await page.waitForTimeout(1000);
 await page.screenshot({ path: `${outDir}/demo-early.png` });
-await page.waitForTimeout(20000); // ~100 sim seconds at 5x
+await page.waitForTimeout(45000); // ~225 sim seconds at 5x, long enough for troops
 await page.keyboard.press('1');
 await page.screenshot({ path: `${outDir}/demo-late.png` });
 console.log('demo goods:', await page.textContent('#tb-goods'));

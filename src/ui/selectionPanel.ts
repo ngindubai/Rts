@@ -63,7 +63,11 @@ export class SelectionPanel {
     }
   }
 
+  /** Set by main so the panel can render the selected-army summary. */
+  armySummary: (() => string) | null = null;
+
   private buildHtml(): string {
+    if (this.input.selection?.kind === 'units') return this.armySummary?.() ?? '';
     const b = this.input.selectedBuilding();
     if (b) return this.buildingHtml(b);
     const f = this.input.selectedField();
