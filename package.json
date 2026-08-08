@@ -1,0 +1,23 @@
+{
+  "name": "crownhold",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Crownhold: a medieval castle-warfare and town-building RTS",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "pixi.js": "^8.6.6"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.62.1",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}

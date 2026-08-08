@@ -1,0 +1,93 @@
+import { Application, Container } from 'pixi.js';
+import { Simulation } from './sim/simulation';
+import { Season } from './sim/calendar';
+import { GAME_SPEEDS, TICK_MS, DEFAULT_MAP_SIZE, SUPPORTED_MAP_SIZES } from './data/config';
+import { DEFAULT_TEMPLATE, MAP_TEMPLATES } from './data/mapTemplates';
+import { Camera } from './render/camera';
+import { OVERLAY_MODES, TerrainRenderer } from './render/terrainRenderer';
+import { TopBar } from './ui/topbar';
+import { tileToScreen } from './render/iso';
+
+async function boot(): Promise<void> {
+  // Quick URL parameters for testing until the skirmish setup screen
+  // lands in M9: ?seed=...&template=...&size=...
+  const params = new URLSearchParams(window.location.search);
+  const seed = params.get('seed') ?? 'crownhold';
+  const templateId = params.get('template') && MAP_TEMPLATES[params.get('template')!] ? params.get('template')! : DEFAULT_TEMPLATE;
+  const sizeParam = Number(params.get('size'));
+  const mapSize = (SUPPORTED_MAP_SIZES as readonly number[]).includes(sizeParam) ? sizeParam : DEFAULT_MAP_SIZE;
+
+  const sim = new Simulation({ seed, templateId, mapSize, startSeason: Season.Spring });
+
+  const app = new Application();
+  await app.init({
+    resizeTo: window,
+    background: 0x1b1f24,
+    antialias: false,
+    preference: 'webgl',
+  });
+  document.getElementById('game')!.appendChild(app.canvas);
+
+  const worldLayer = new Container();
+  app.stage.addChild(worldLayer);
+
+  const terrain = new TerrainRenderer(sim.world);
+  worldLayer.addChild(terrain.container);
+
+  const camera = new Camera(worldLayer, app.canvas);
+  const startScreen = tileToScreen(sim.startX, sim.startY);
+  camera.centreOn(startScreen.x, startScreen.y);
+
+  const topBar = new TopBar();
+
+  let speedIndex = 1;
+  let pausedIndex = 1; // speed to restore when unpausing
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === ' ') {
+      if (speedIndex === 0) {
+        speedIndex = pausedIndex;
+      } else {
+        pausedIndex = speedIndex;
+        speedIndex = 0;
+      }
+      e.preventDefault();
+    } else if (e.key === '1') {
+      speedIndex = 1;
+    } else if (e.key === '2') {
+      speedIndex = 2;
+    } else if (e.key === '3') {
+      speedIndex = 3;
+    } else if (e.key === 'o' || e.key === 'O') {
+      const next = (OVERLAY_MODES.indexOf(terrain.overlay) + 1) % OVERLAY_MODES.length;
+      terrain.overlay = OVERLAY_MODES[next];
+    }
+  });
+
+  // Populate the top bar before the first frame renders.
+  topBar.update(sim.calendar, GAME_SPEEDS[speedIndex], terrain.overlay);
+
+  // Fixed-timestep sim loop with capped catch-up so a background tab
+  // does not spiral when refocused.
+  let accumulator = 0;
+  const MAX_CATCH_UP_MS = 250;
+
+  app.ticker.add((ticker) => {
+    const speed = GAME_SPEEDS[speedIndex];
+    accumulator = Math.min(accumulator + ticker.deltaMS * speed, MAX_CATCH_UP_MS * Math.max(1, speed));
+    while (accumulator >= TICK_MS) {
+      sim.step();
+      accumulator -= TICK_MS;
+    }
+
+    camera.update(ticker.deltaMS / 1000);
+
+    const halfW = window.innerWidth / 2 / camera.zoom;
+    const halfH = window.innerHeight / 2 / camera.zoom;
+    terrain.update(sim.calendar.season, camera.x - halfW, camera.y - halfH, camera.x + halfW, camera.y + halfH);
+
+    topBar.update(sim.calendar, GAME_SPEEDS[speedIndex], terrain.overlay);
+  });
+}
+
+boot();
