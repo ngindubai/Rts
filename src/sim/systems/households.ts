@@ -24,6 +24,7 @@ import {
   WINTER_FUEL_MULT,
 } from '../../data/approvalData';
 import { FOOD_PER_PERSON_PER_DAY } from '../../data/economyData';
+import { FEAR_CAP, TAX_APPROVAL, TITHE_APPROVAL } from '../../data/tradeData';
 import { TICKS_PER_DAY, TICKS_PER_SECOND, TICKS_PER_SEASON } from '../../data/config';
 import { Season } from '../calendar';
 
@@ -294,7 +295,10 @@ function scoreHousehold(sim: Simulation, household: Household, level: number, ho
     if (household.faithLevel === 2) score += APPROVAL.church;
     else if (household.faithLevel === 1) score += APPROVAL.chapel;
   }
+  score += TAX_APPROVAL[sim.taxLevel];
+  score += TITHE_APPROVAL[sim.titheLevel];
   score -= Math.min(20, sim.grief);
+  score -= Math.min(FEAR_CAP, sim.fear);
   return Math.max(0, Math.min(100, score));
 }
 

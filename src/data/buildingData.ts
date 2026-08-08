@@ -33,6 +33,7 @@ export enum BuildingType {
   Chapel = 29,
   Church = 30,
   MarketSquare = 31,
+  TradingPost = 32,
 }
 
 /** What a production building must stand on or beside. */
@@ -66,6 +67,8 @@ export interface BuildingDef {
   recipes?: Recipe[];
   /** Coverage radius in tiles for service buildings. */
   radius?: number;
+  /** Gold from the lord's purse due at placement. */
+  purseCost?: number;
   /** Goods a service larder wants stocked, and how many of each. */
   larder?: StockTable;
   requires: SiteRequirement;
@@ -509,10 +512,11 @@ export const BUILDING_DATA: Record<BuildingType, BuildingDef> = {
   },
   [BuildingType.Chapel]: {
     name: 'Chapel',
-    description: 'A modest house of prayer.',
+    description: 'A modest house of prayer. Costs 75 gold from the purse.',
     w: 2,
     h: 3,
-    cost: { [Good.Gold]: 5, [Good.Stone]: 10 },
+    cost: { [Good.Stone]: 10 },
+    purseCost: 75,
     buildSeconds: 40,
     kind: 'service',
     radius: 16,
@@ -523,10 +527,11 @@ export const BUILDING_DATA: Record<BuildingType, BuildingDef> = {
   },
   [BuildingType.Church]: {
     name: 'Church',
-    description: 'A proud stone church whose bells carry far.',
+    description: 'A proud stone church whose bells carry far. Costs 150 gold from the purse.',
     w: 3,
     h: 4,
-    cost: { [Good.Gold]: 10, [Good.Stone]: 20 },
+    cost: { [Good.Stone]: 20 },
+    purseCost: 150,
     buildSeconds: 60,
     kind: 'service',
     radius: 26,
@@ -534,6 +539,19 @@ export const BUILDING_DATA: Record<BuildingType, BuildingDef> = {
     placeable: true,
     colour: 0xbcb49c,
     roofColour: 0x98917a,
+  },
+  [BuildingType.TradingPost]: {
+    name: 'Trading post',
+    description: 'Opens routes to distant fairs. Caravans set out from here.',
+    w: 3,
+    h: 3,
+    cost: { [Good.Timber]: 6, [Good.Planks]: 2 },
+    buildSeconds: 30,
+    kind: 'service',
+    requires: 'none',
+    placeable: true,
+    colour: 0xa8885a,
+    roofColour: 0x866a44,
   },
   [BuildingType.MarketSquare]: {
     name: 'Market square',

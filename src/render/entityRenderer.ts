@@ -322,6 +322,36 @@ export class EntityRenderer {
   private drawPeople(alpha: number): void {
     const g = this.peopleLayer;
     g.clear();
+    // Bandit camps: rough tents and a fire ring.
+    for (const camp of this.sim.banditCamps.values()) {
+      if (!camp.alive) continue;
+      const s = tileToScreen(camp.x, camp.y);
+      g.moveTo(s.x - 14, s.y + 4).lineTo(s.x - 6, s.y - 10).lineTo(s.x + 2, s.y + 4).closePath().fill(0x5a4a3a);
+      g.moveTo(s.x + 2, s.y + 6).lineTo(s.x + 9, s.y - 6).lineTo(s.x + 16, s.y + 6).closePath().fill(0x4a3e30);
+      g.circle(s.x - 2, s.y + 9, 3).fill(0xd06828);
+    }
+    // Caravans: covered carts.
+    for (const c of this.sim.caravans.values()) {
+      if (c.state === 'away') continue;
+      const ix = c.px + (c.x - c.px) * alpha;
+      const iy = c.py + (c.y - c.py) * alpha;
+      const s = tileToScreen(ix, iy);
+      g.ellipse(s.x, s.y + 2, 10, 4).fill({ color: 0x000000, alpha: 0.25 });
+      g.rect(s.x - 9, s.y - 10, 18, 9).fill(0x8a6a45);
+      g.ellipse(s.x, s.y - 12, 9, 5).fill(0xd8d0b8);
+      g.circle(s.x - 6, s.y + 1, 3).fill(0x3a3632);
+      g.circle(s.x + 6, s.y + 1, 3).fill(0x3a3632);
+    }
+    // Bandits: dark figures.
+    for (const b of this.sim.bandits.values()) {
+      const ix = b.px + (b.x - b.px) * alpha;
+      const iy = b.py + (b.y - b.py) * alpha;
+      const s = tileToScreen(ix, iy);
+      g.ellipse(s.x, s.y + 2, 5, 2.4).fill({ color: 0x000000, alpha: 0.25 });
+      g.ellipse(s.x, s.y - 4, 3.4, 5).fill(0x3a3230);
+      g.circle(s.x, s.y - 11, 2.6).fill(0x8a7462);
+      if (b.carrying > 0) g.circle(s.x + 4, s.y - 8, 2.4).fill(0xd8b13c);
+    }
     for (const ox of this.sim.oxen.values()) {
       const ix = ox.px + (ox.x - ox.px) * alpha;
       const iy = ox.py + (ox.y - ox.py) * alpha;

@@ -2,6 +2,7 @@ import { Simulation } from './sim/simulation';
 import { BuildingType, BUILDING_DATA } from './data/buildingData';
 import { RoadKind } from './sim/world';
 import { Terrain, Deposit } from './sim/terrain';
+import { Good } from './data/goodsData';
 
 /**
  * Scripted demo scenario for playtesting (?demo=1): draws roads and
@@ -48,13 +49,26 @@ export function startDemo(sim: Simulation): () => void {
   if (wellSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.Well, ...wellSpot }, 20);
   const splitSpot = findPlacementNear(sim, BuildingType.SplittingBlock, { x: baseX + 8, y: baseY - 4 });
   if (splitSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.SplittingBlock, ...splitSpot }, 22);
+  const tradeSpot = findPlacementNear(sim, BuildingType.TradingPost, { x: baseX + 10, y: baseY + 6 });
+  if (tradeSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.TradingPost, ...tradeSpot }, 24);
   // Staff production buildings as they finish; ids come from observed
   // state so the script survives placement rejections. Fields are
   // placed once the village footprint has settled, so their ground is
   // validated against the real layout.
   const staffed = new Set<number>();
   let fieldsPlaced = false;
+  let routeOpened = false;
   return () => {
+    if (!routeOpened) {
+      for (const b of sim.buildings.values()) {
+        if (b.type === BuildingType.TradingPost && b.built) {
+          routeOpened = true;
+          sim.issue({ type: 'establishRoute', good: Good.Timber });
+          sim.issue({ type: 'setTradeRule', good: Good.Timber, mode: 'export', min: 0, max: 15 });
+          break;
+        }
+      }
+    }
     if (!fieldsPlaced && sim.tick > 30) {
       fieldsPlaced = true;
       const spots: Array<{ x: number; y: number }> = [];

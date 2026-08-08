@@ -17,6 +17,7 @@ export class TopBar {
   private crunchBtn = document.getElementById('tb-crunch') as HTMLButtonElement;
   private approvalEl = document.getElementById('tb-approval')!;
   private settlementEl = document.getElementById('tb-settlement')!;
+  private ledgersEl = document.getElementById('tb-ledgers')!;
   private rationsEl = document.getElementById('tb-rations') as HTMLSelectElement;
   private lastGoodsText = '';
   private approvalTrendSample = 50;
@@ -25,7 +26,9 @@ export class TopBar {
     sim: Simulation,
     onApprovalClick?: () => void,
     onSettlementClick?: () => void,
+    onLedgersClick?: () => void,
   ) {
+    this.ledgersEl.addEventListener('click', () => onLedgersClick?.());
     this.crunchBtn.addEventListener('click', () => {
       sim.issue({ type: 'setHarvestCrunch', on: !sim.harvestCrunch });
     });
@@ -86,5 +89,7 @@ export class TopBar {
     this.settlementEl.textContent = `${level.name}${sim.devPoints > 0 ? ` (${sim.devPoints} pts)` : ''}`;
 
     if (Number(this.rationsEl.value) !== sim.rations) this.rationsEl.value = String(sim.rations);
+
+    this.ledgersEl.textContent = `Treasury ${sim.treasury}  Purse ${sim.purse}`;
   }
 }

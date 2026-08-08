@@ -11,6 +11,7 @@ import { TopBar } from './ui/topbar';
 import { BuildMenu } from './ui/buildMenu';
 import { SelectionPanel } from './ui/selectionPanel';
 import { Panels } from './ui/panels';
+import { TradePanel } from './ui/tradePanel';
 import { InputController } from './ui/inputController';
 import { tileToScreen } from './render/iso';
 import { startDemo } from './demo';
@@ -56,10 +57,22 @@ async function boot(): Promise<void> {
   worldLayer.addChild(input.preview);
 
   const panels = new Panels(sim);
+  const tradePanel = new TradePanel(sim);
   const topBar = new TopBar(
     sim,
-    () => panels.toggleApproval(),
-    () => panels.toggleDev(),
+    () => {
+      tradePanel.open = false;
+      panels.toggleApproval();
+    },
+    () => {
+      tradePanel.open = false;
+      panels.toggleDev();
+    },
+    () => {
+      panels.approvalOpen = false;
+      panels.devOpen = false;
+      tradePanel.toggle();
+    },
   );
   new BuildMenu(input);
   const selectionPanel = new SelectionPanel(sim, input);
@@ -122,6 +135,7 @@ async function boot(): Promise<void> {
     topBar.update(sim, sim.calendar, GAME_SPEEDS[speedIndex], terrain.overlay);
     selectionPanel.update();
     panels.update();
+    tradePanel.update();
   });
 }
 

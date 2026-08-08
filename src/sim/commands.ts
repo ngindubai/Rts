@@ -24,6 +24,10 @@ export type Command =
   | { type: 'setPlotExtension'; plotId: number; extension: BackyardExtension }
   | { type: 'setHarvestCrunch'; on: boolean }
   | { type: 'setRations'; level: number }
+  | { type: 'setTaxLevel'; level: number }
+  | { type: 'setTitheLevel'; level: number }
+  | { type: 'establishRoute'; good: Good }
+  | { type: 'setTradeRule'; good: Good; mode: 'off' | 'import' | 'export'; min: number; max: number }
   | { type: 'upgradePlot'; plotId: number }
   | { type: 'unlockDev'; nodeId: string }
   | { type: 'debugAddGood'; good: Good; qty: number }

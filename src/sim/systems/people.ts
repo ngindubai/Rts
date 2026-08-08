@@ -720,7 +720,12 @@ function updateExtract(sim: Simulation, person: Person, seasonMult: number): voi
     }
   }
   building.cycleCount++;
-  stockAdd(building.stock, def.produces!, 1);
+  if (def.produces === Good.Gold) {
+    // Gold goes straight to the lord's purse rather than the stockpile.
+    sim.purse += 1;
+  } else {
+    stockAdd(building.stock, def.produces!, 1);
+  }
   sim.recordProduction(def.produces!, 1);
   if (def.secondaryProduce && building.cycleCount % def.secondaryProduce.everyCycles === 0) {
     stockAdd(building.stock, def.secondaryProduce.good, 1);

@@ -169,6 +169,62 @@ export interface Ox {
   pathIdx: number;
 }
 
+export type CaravanState = 'loading' | 'outbound' | 'away' | 'returning' | 'unloading';
+
+export interface Caravan {
+  id: number;
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  path: PathNode[] | null;
+  pathIdx: number;
+  state: CaravanState;
+  mode: 'import' | 'export';
+  good: Good;
+  qty: number;
+  /** Coin committed (imports) or expected (exports). */
+  value: number;
+  awayTicks: number;
+  postId: number;
+  robbed: boolean;
+}
+
+export interface TradeRule {
+  established: boolean;
+  mode: 'off' | 'import' | 'export';
+  /** Import up to this stock level. */
+  min: number;
+  /** Export stock above this level. */
+  max: number;
+}
+
+export interface BanditCamp {
+  id: number;
+  x: number;
+  y: number;
+  raidTicks: number;
+  alive: boolean;
+}
+
+export type BanditState = 'toTarget' | 'stealing' | 'fleeing' | 'roaming';
+
+export interface Bandit {
+  id: number;
+  campId: number;
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  path: PathNode[] | null;
+  pathIdx: number;
+  state: BanditState;
+  targetBuildingId: number | null;
+  targetCaravanId: number | null;
+  carrying: number;
+  workTicks: number;
+}
+
 export function stockGet(t: StockTable, g: Good): number {
   return t[g] ?? 0;
 }

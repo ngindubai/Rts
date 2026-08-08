@@ -30,7 +30,12 @@ import { assignJobs, ensureProductionWorkers } from './systems/jobs';
 import { updateFarming } from './systems/farming';
 import { updateBackyards } from './systems/backyards';
 import { updateHouseholds } from './systems/households';
+import { updateTrade } from './systems/trade';
+import { updateBandits } from './systems/bandits';
 import { DEV_NODES, PLOT_UPGRADES, SETTLEMENT_LEVELS } from '../data/developmentData';
+import { ROUTE_COST, START_PURSE, START_TREASURY } from '../data/tradeData';
+import { BANDIT_CAMPS_MAX, BANDIT_CAMPS_MIN, FIRST_RAID_SECONDS } from '../data/banditData';
+import { Bandit, BanditCamp, Caravan, TradeRule } from './entities';
 
 export interface SimConfig {
   seed: number | string;
@@ -82,12 +87,38 @@ export class Simulation {
   arrivalTicksLeft = IMMIGRATION_INTERVAL_SECONDS * TICKS_PER_SECOND;
   emigrationTicksLeft = IMMIGRATION_INTERVAL_SECONDS * TICKS_PER_SECOND;
 
+  /** The two ledgers: regional wealth and the lord's own gold. */
+  treasury = START_TREASURY;
+  purse = START_PURSE;
+  treasuryDebt = 0;
+  purseDebt = 0;
+  taxLevel = 0;
+  titheLevel = 0;
+  /** Decaying dread from bandit raids. */
+  fear = 0;
+  tradeRules: Partial<Record<Good, TradeRule>> = {};
+  tradeVolume: Partial<Record<Good, number>> = {};
+  caravans = new Map<number, Caravan>();
+  bandits = new Map<number, Bandit>();
+  banditCamps = new Map<number, BanditCamp>();
+
   private nextPersonId = 1;
   private nextHouseholdId = 1;
   private nextBuildingId = 1;
   private nextPlotId = 1;
   private nextFieldId = 1;
   private nextOxId = 1;
+  private nextCaravanId = 1;
+  private nextBanditId = 1;
+  private nextCampId = 1;
+
+  nextCaravanIdValue(): number {
+    return this.nextCaravanId++;
+  }
+
+  nextBanditIdValue(): number {
+    return this.nextBanditId++;
+  }
 
   private pending: StampedCommand[] = [];
   private log: StampedCommand[] = [];
@@ -100,6 +131,34 @@ export class Simulation {
     this.startY = gen.startY;
     this.rng = new Rng(config.seed).child('sim-tick');
     this.spawnInitialSettlement();
+    this.spawnBanditCamps();
+  }
+
+  /** Neutral camps on the map fringe, far from the start. */
+  private spawnBanditCamps(): void {
+    const rng = this.rng.child('bandits');
+    const count = rng.range(BANDIT_CAMPS_MIN, BANDIT_CAMPS_MAX);
+    const w = this.world.width;
+    const h = this.world.height;
+    for (let c = 0; c < count; c++) {
+      for (let tries = 0; tries < 60; tries++) {
+        // A point near the border.
+        const side = rng.int(4);
+        const x = side === 0 ? rng.range(4, 20) : side === 1 ? w - 1 - rng.range(4, 20) : rng.range(4, w - 5);
+        const y = side < 2 ? rng.range(4, h - 5) : side === 2 ? rng.range(4, 20) : h - 1 - rng.range(4, 20);
+        if (Math.hypot(x - this.startX, y - this.startY) < w * 0.3) continue;
+        if (!this.world.isWalkable(x, y)) continue;
+        this.banditCamps.set(this.nextCampId, {
+          id: this.nextCampId,
+          x,
+          y,
+          raidTicks: FIRST_RAID_SECONDS * TICKS_PER_SECOND + rng.int(600),
+          alive: true,
+        });
+        this.nextCampId++;
+        break;
+      }
+    }
   }
 
   get calendar(): CalendarState {
@@ -130,6 +189,8 @@ export class Simulation {
     if (this.tick % JOB_SCAN_INTERVAL === 0) assignJobs(this);
     updatePeople(this);
     updateHouseholds(this);
+    updateTrade(this);
+    updateBandits(this);
   }
 
   hasDev(nodeId: string): boolean {
@@ -436,7 +497,36 @@ export class Simulation {
     switch (command.type) {
       case 'placeBuilding': {
         if (!this.canPlaceBuilding(command.building, command.x, command.y)) return;
+        const purseCost = BUILDING_DATA[command.building].purseCost ?? 0;
+        if (purseCost > 0) {
+          if (this.purse < purseCost) return;
+          this.purse -= purseCost;
+        }
         this.createBuilding(command.building, command.x, command.y, false);
+        break;
+      }
+      case 'setTaxLevel': {
+        if (command.level >= 0 && command.level <= 3) this.taxLevel = command.level;
+        break;
+      }
+      case 'setTitheLevel': {
+        if (command.level >= 0 && command.level <= 3) this.titheLevel = command.level;
+        break;
+      }
+      case 'establishRoute': {
+        const rule = this.tradeRules[command.good];
+        if (rule?.established) return;
+        if (this.treasury < ROUTE_COST) return;
+        this.treasury -= ROUTE_COST;
+        this.tradeRules[command.good] = { established: true, mode: 'off', min: 0, max: 0 };
+        break;
+      }
+      case 'setTradeRule': {
+        const rule = this.tradeRules[command.good];
+        if (!rule || !rule.established) return;
+        rule.mode = command.mode;
+        rule.min = Math.max(0, command.min);
+        rule.max = Math.max(0, command.max);
         break;
       }
       case 'placePlot': {
@@ -617,7 +707,7 @@ export class Simulation {
     }
   }
 
-  private takeFromStorage(good: Good, qty: number): boolean {
+  takeFromStorage(good: Good, qty: number): boolean {
     let available = 0;
     for (const b of this.storagesAccepting(good)) {
       available += stockGet(b.stock, good) - stockGet(b.reservedStock, good);
@@ -952,6 +1042,30 @@ export class Simulation {
     h.u8(this.devPoints).u8(this.settlementLevelIdx);
     for (const id of this.devUnlocked) for (let i = 0; i < id.length; i++) h.u8(id.charCodeAt(i));
     hashStock(h, this.producedTotals);
+    h.u32(this.treasury).u32(this.purse).f32(this.treasuryDebt).f32(this.purseDebt);
+    h.u8(this.taxLevel).u8(this.titheLevel).f32(this.fear);
+    for (const good of GOOD_LIST) {
+      const rule = this.tradeRules[good];
+      if (!rule) {
+        h.u8(0);
+        continue;
+      }
+      h.u8(rule.established ? 1 : 0).u8(rule.mode === 'off' ? 0 : rule.mode === 'import' ? 1 : 2);
+      h.u32(rule.min).u32(rule.max);
+      h.f32(this.tradeVolume[good] ?? 0);
+    }
+    for (const c of this.caravans.values()) {
+      h.u32(c.id).f32(c.x).f32(c.y).u8(c.good).u32(c.qty).f32(c.value);
+      h.u8(['loading', 'outbound', 'away', 'returning', 'unloading'].indexOf(c.state));
+      h.u8(c.mode === 'export' ? 1 : 0).u8(c.robbed ? 1 : 0).u32(Math.max(0, c.awayTicks));
+    }
+    for (const b of this.bandits.values()) {
+      h.u32(b.id).f32(b.x).f32(b.y).u8(['toTarget', 'stealing', 'fleeing', 'roaming'].indexOf(b.state));
+      h.u8(b.carrying).u32(b.targetBuildingId ?? 0).u32(b.targetCaravanId ?? 0);
+    }
+    for (const camp of this.banditCamps.values()) {
+      h.u32(camp.id).u32(camp.x).u32(camp.y).u32(Math.max(0, camp.raidTicks)).u8(camp.alive ? 1 : 0);
+    }
     this.world.hashInto(h);
     for (const p of this.people.values()) {
       h.u32(p.id).u32(p.householdId).f32(p.x).f32(p.y);

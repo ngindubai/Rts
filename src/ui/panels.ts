@@ -1,6 +1,7 @@
 import { Simulation } from '../sim/simulation';
 import { APPROVAL } from '../data/approvalData';
 import { DEV_NODES, DevBranch, SETTLEMENT_LEVELS } from '../data/developmentData';
+import { TAX_APPROVAL, TITHE_APPROVAL } from '../data/tradeData';
 
 /** Approval breakdown and development tree overlay panels. */
 export class Panels {
@@ -14,6 +15,11 @@ export class Panels {
       const target = e.target as HTMLElement;
       const nodeId = target.dataset.node;
       if (nodeId) this.sim.issue({ type: 'unlockDev', nodeId });
+    });
+    this.approvalEl.addEventListener('change', (e) => {
+      const target = e.target as HTMLSelectElement;
+      if (target.dataset.slider === 'tax') this.sim.issue({ type: 'setTaxLevel', level: Number(target.value) });
+      else if (target.dataset.slider === 'tithe') this.sim.issue({ type: 'setTitheLevel', level: Number(target.value) });
     });
   }
 
@@ -69,8 +75,23 @@ export class Panels {
         <tr><td>Faith</td><td>${pct(faith)}</td></tr>
         <tr><td>Homeless families</td><td>${homeless}</td></tr>
         <tr><td>Grief</td><td>-${Math.min(20, sim.grief).toFixed(1)}</td></tr>
+        <tr><td>Fear of raids</td><td>-${Math.min(20, sim.fear).toFixed(1)}</td></tr>
+        <tr><td>Plot tax (${TAX_APPROVAL[sim.taxLevel]})</td><td>
+          <select data-slider="tax">
+            <option value="0" ${sim.taxLevel === 0 ? 'selected' : ''}>None</option>
+            <option value="1" ${sim.taxLevel === 1 ? 'selected' : ''}>Light</option>
+            <option value="2" ${sim.taxLevel === 2 ? 'selected' : ''}>Heavy</option>
+            <option value="3" ${sim.taxLevel === 3 ? 'selected' : ''}>Crushing</option>
+          </select></td></tr>
+        <tr><td>Tithe (${TITHE_APPROVAL[sim.titheLevel]})</td><td>
+          <select data-slider="tithe">
+            <option value="0" ${sim.titheLevel === 0 ? 'selected' : ''}>None</option>
+            <option value="1" ${sim.titheLevel === 1 ? 'selected' : ''}>Light</option>
+            <option value="2" ${sim.titheLevel === 2 ? 'selected' : ''}>Heavy</option>
+            <option value="3" ${sim.titheLevel === 3 ? 'selected' : ''}>Crushing</option>
+          </select></td></tr>
       </table>
-      <p class="hint">Families above 50 approval attract newcomers; below 50 they pack their carts.</p>`;
+      <p class="hint">Families above 50 approval attract newcomers; below 50 they pack their carts. Taxes fill the town treasury from level 2+ homes; the tithe fills the lord's purse from every family.</p>`;
     if (this.approvalEl.innerHTML !== html) this.approvalEl.innerHTML = html;
   }
 

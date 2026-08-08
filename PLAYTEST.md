@@ -65,3 +65,18 @@ Noted for later, not fixed now:
 - Approval opens harsh (high twenties) before any services exist, which reads as failure. The tutorial should frame the first-year climb; consider a small "new settlement hope" bonus that decays over year one.
 - Market larder targets are static; a bigger town will want targets scaling with population.
 - Coverage discs draw over buildings; acceptable, but the art pass should draw them under entities.
+
+## M4
+
+Playtested via the demo (trading post added, timber export route opened by the driver) and the trade suite (taxes, tithe, gold to purse, export and import caravans, route costs, bandit raids, purse-priced chapels).
+
+Findings, worst first:
+
+1. **A test measured stock before granting it.** The bandit test read the baseline before the debug goods landed, so it "passed" on noise and then failed once the timing shifted. Fixed by sampling after the command executes; a reminder that every assertion should bracket its own cause.
+2. **Trade panel rebuilds while typing.** The rule inputs redraw when any sim value in the panel changes; currently tolerable because rules only re-render on rule changes, but drift updates can still snatch focus. Queued for the M9 UI polish pass with a proper focused-element guard.
+3. **Bandits path straight through the village.** Without walls or fear of villagers they stroll to the stockpile. Correct for now (M5 walls and M6 militia are the counters), but the raid needs a minimap alert and an advisor toast when those systems land.
+
+Noted for later, not fixed now:
+
+- Caravans vanish at the map edge rather than at a defined fair road; map templates could mark an exit point for flavour.
+- Fear and grief stack invisibly for the player; the approval panel shows them but a raid banner would sell the moment.

@@ -57,3 +57,12 @@ Working log of choices the design bible leaves open, with rationale. Newest entr
 - **Deep mining as alternate-cycle sparing.** The node halves deposit depletion by skipping the decrement on every second production cycle, which is deterministic and needs no fractional bookkeeping.
 - **Tavern serves itself.** Taverns need no staff: supply hauls stock the larder and coverage households drink automatically. Staffed service could return with the artisan system.
 - **Approval and coverage UI.** The top bar approval figure opens a settlement breakdown panel; the settlement level label opens the development tree; C cycles coverage overlays (market, well, faith, tavern) as translucent range discs.
+
+## M4
+
+- **Gold mines pay the purse, not the stockpile.** Mined gold credits the lord's purse coin for coin instead of existing as a haulable good, matching the design bible's ledger income list. The Gold good remains defined but out of circulation; chapels and churches now cost purse gold (75 and 150) plus stone, as originally specced.
+- **Taxes and tithe accrue continuously.** Level 2 plots pay the treasury daily by the tax slider (level 3 pays double); every household pays the tithe slider into the purse. Both sliders sit in the approval panel beside the penalties they inflict, so the trade-off reads in one place.
+- **One caravan per good, few caravans total.** Each established route runs at most one caravan at a time, with two concurrent caravans overall (three with the extra routes development). This keeps the road readable and makes each robbery hurt.
+- **Robbery takes everything.** A bandit reaching a laden caravan takes the entire cargo: export goods vanish before payment, import coin is already spent. Partial robbery added nothing but bookkeeping.
+- **Raids cannot be fought yet.** Bandit camps raid storage and caravans from M4, but razing them and fighting raiders arrives with soldiers in M6/M7. Until then walls (M5) and placement are the defence, exactly the pressure the design wants bandits to teach. Fear from raids decays like grief.
+- **Import money is committed at departure.** An import caravan pays the fair up front; if the caravan cannot path it refunds, if robbed the coin is gone.
