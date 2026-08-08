@@ -51,6 +51,8 @@ export enum BuildingType {
   Armoury = 47,
   Barracks = 48,
   MercenaryPost = 49,
+  SiegeWorkshop = 50,
+  Smelter = 51,
 }
 
 /** What a production building must stand on or beside. */
@@ -824,6 +826,33 @@ export const BUILDING_DATA: Record<BuildingType, BuildingDef> = {
     placeable: true,
     colour: 0x7a6250,
     roofColour: 0x5c4a3c,
+  },
+  [BuildingType.SiegeWorkshop]: {
+    name: 'Siege workshop',
+    description: 'Engineers assemble rams, catapults, trebuchets, towers and mantlets here.',
+    w: 4,
+    h: 3,
+    cost: { [Good.Timber]: 10, [Good.Planks]: 4 },
+    buildSeconds: 40,
+    kind: 'service',
+    requires: 'none',
+    placeable: true,
+    colour: 0x7f6a4a,
+    roofColour: 0x635239,
+  },
+  [BuildingType.Smelter]: {
+    name: 'Smelter',
+    description: 'Renders pitch into pots of oil for the gatehouse and tower crews.',
+    w: 2,
+    h: 2,
+    cost: { [Good.Timber]: 4, [Good.Stone]: 6 },
+    buildSeconds: 30,
+    kind: 'processing',
+    recipes: [{ inputs: { [Good.Pitch]: 2 }, outputs: { [Good.OilPot]: 1 }, cycleSeconds: 25 }],
+    requires: 'none',
+    placeable: true,
+    colour: 0x5a4e46,
+    roofColour: 0x453c36,
   },
   [BuildingType.MarketSquare]: {
     name: 'Market square',

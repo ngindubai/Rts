@@ -46,6 +46,7 @@ export enum Good {
   MetalArmour = 43,
   LeatherArmour = 44,
   Horse = 45,
+  OilPot = 46,
 }
 
 export interface GoodDef {
@@ -103,6 +104,7 @@ export const GOODS: Record<Good, GoodDef> = {
   [Good.MetalArmour]: { name: 'Metal armour', colour: 0xb0b0bc, isFood: false },
   [Good.LeatherArmour]: { name: 'Leather armour', colour: 0x8a5f3a, isFood: false },
   [Good.Horse]: { name: 'Horses', colour: 0x8a6a48, isFood: false },
+  [Good.OilPot]: { name: 'Oil pots', colour: 0x3a3028, isFood: false },
 };
 
 /** Arms and armour, stored in the armoury and drawn on recruitment. */
@@ -116,6 +118,7 @@ export const ARMS_GOODS: Good[] = [
   Good.MetalArmour,
   Good.LeatherArmour,
   Good.Horse,
+  Good.OilPot,
 ];
 
 /** Goods households burn for warmth; charcoal burns hotter and lasts longer. */

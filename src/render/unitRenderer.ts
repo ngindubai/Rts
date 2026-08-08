@@ -3,6 +3,7 @@ import { Simulation } from '../sim/simulation';
 import { UNITS, UnitType } from '../data/unitData';
 import { tileToScreen } from './iso';
 import { scaleColour } from '../data/palettes';
+import { ENGINES, EngineType } from '../data/siegeData';
 
 const FACTION_COLOURS = [0x3a6ea5, 0xa53a3a, 0x3aa55a, 0xa5983a, 0x8a3aa5, 0x3aa5a0, 0xa5653a, 0x707070];
 
@@ -63,6 +64,82 @@ export class UnitRenderer {
       if (unit.militia) {
         g.circle(s.x - 6, bodyY - 6, 1.8).fill(0xd8c07a);
       }
+    }
+
+    // Siege engines, their frames drawn from the side.
+    for (const engine of this.sim.siegeEngines.values()) {
+      const ix = engine.px + (engine.x - engine.px) * alpha;
+      const iy = engine.py + (engine.y - engine.py) * alpha;
+      const s = tileToScreen(ix, iy);
+      const def = ENGINES[engine.type];
+      g.ellipse(s.x, s.y + 2, 14, 6).fill({ color: 0x000000, alpha: 0.25 });
+      switch (engine.type) {
+        case EngineType.BatteringRam:
+          g.rect(s.x - 14, s.y - 14, 28, 8).fill(def.colour);
+          g.moveTo(s.x - 12, s.y - 4).lineTo(s.x + 12, s.y - 4).stroke({ color: 0x4a3a28, width: 4 });
+          break;
+        case EngineType.SiegeTower:
+          g.rect(s.x - 11, s.y - 40, 22, 40).fill(def.colour);
+          g.rect(s.x - 11, s.y - 44, 22, 5).fill(scaleColour(def.colour, 1.2));
+          break;
+        case EngineType.Mantlet:
+          g.rect(s.x - 12, s.y - 16, 24, 16).fill(def.colour);
+          break;
+        default: {
+          // Catapult and trebuchet: a frame with a throwing arm.
+          g.rect(s.x - 12, s.y - 8, 24, 7).fill(def.colour);
+          const armLift = engine.cooldown > 0 ? 22 : 8;
+          g.moveTo(s.x - 6, s.y - 6).lineTo(s.x + 6, s.y - armLift).stroke({ color: 0x5a4630, width: 3 });
+          if (engine.carcassLoaded) g.circle(s.x + 6, s.y - armLift - 3, 3).fill(0x7a6a5a);
+          break;
+        }
+      }
+      const frac = Math.max(0, engine.hp / def.hp);
+      if (frac < 1) {
+        g.rect(s.x - 10, s.y - 52, 20, 3).fill(0x2a241d);
+        g.rect(s.x - 9.5, s.y - 51.6, 19 * frac, 2.2).fill(frac > 0.4 ? 0x6cc06c : 0xc85050);
+      }
+      if (engine.crewIds.length < def.crew) {
+        // An engine without its crew is dead weight; say so.
+        g.circle(s.x, s.y - 56, 3).fill(0xe0a050);
+      }
+    }
+
+    // Ladders propped against walls.
+    for (const ladder of this.sim.ladders.values()) {
+      const fx = ladder.footIdx % this.sim.world.width;
+      const fy = (ladder.footIdx / this.sim.world.width) | 0;
+      const s = tileToScreen(fx, fy);
+      g.moveTo(s.x - 4, s.y).lineTo(s.x - 1, s.y - 26).stroke({ color: 0x8a6a45, width: 2 });
+      g.moveTo(s.x + 4, s.y).lineTo(s.x + 7, s.y - 26).stroke({ color: 0x8a6a45, width: 2 });
+      for (let r = 0; r < 5; r++) {
+        const t = r / 5;
+        g.moveTo(s.x - 4 + t * 3, s.y - t * 26)
+          .lineTo(s.x + 4 + t * 3, s.y - t * 26)
+          .stroke({ color: 0x6a4f34, width: 1.5 });
+      }
+    }
+
+    // Burning pitch on the ground.
+    for (const fire of this.sim.pitchFires.values()) {
+      const fx = fire.tileIdx % this.sim.world.width;
+      const fy = (fire.tileIdx / this.sim.world.width) | 0;
+      const s = tileToScreen(fx, fy);
+      const flicker = 1 + ((fire.ticksLeft % 7) - 3) * 0.06;
+      g.ellipse(s.x, s.y, 20 * flicker, 10 * flicker).fill({ color: 0xd06828, alpha: 0.75 });
+      g.ellipse(s.x, s.y - 3, 11 * flicker, 6 * flicker).fill({ color: 0xf0b040, alpha: 0.9 });
+    }
+
+    // Buildings alight, with smoke.
+    for (const fire of this.sim.fires.values()) {
+      const building = this.sim.buildings.get(fire.buildingId);
+      if (!building) continue;
+      const s = tileToScreen(building.x + building.w / 2 - 0.5, building.y + building.h / 2 - 0.5);
+      const flicker = 1 + ((fire.ticksLeft % 9) - 4) * 0.05;
+      g.ellipse(s.x, s.y - 16, 14 * flicker, 18 * flicker).fill({ color: 0xd06828, alpha: 0.8 });
+      g.ellipse(s.x, s.y - 26, 8 * flicker, 11 * flicker).fill({ color: 0xf0c050, alpha: 0.9 });
+      g.circle(s.x + 3, s.y - 44, 9).fill({ color: 0x3a3632, alpha: 0.35 });
+      g.circle(s.x - 4, s.y - 56, 12).fill({ color: 0x3a3632, alpha: 0.22 });
     }
 
     // Arrows and bolts, arcing over the ground.

@@ -31,11 +31,36 @@ function tileCostMult(world: World, idx: number): number {
 export interface PathOptions {
   /** Hostile agents cannot pass gates and are barred by all walls. */
   hostile?: boolean;
+  /**
+   * Garrison movement: soldiers may also walk the wall tops, but may
+   * only step between the ground and the wall at a stairs tile, or
+   * where a ladder or siege tower has been set against the wall.
+   */
+  garrison?: boolean;
 }
 
-function walkable(world: World, x: number, y: number, hostile: boolean): boolean {
+function walkable(world: World, x: number, y: number, opts: NormalisedOptions): boolean {
   if (!world.inBounds(x, y)) return false;
-  return hostile ? world.isWalkableHostile(x, y) : world.isWalkable(x, y);
+  if (opts.garrison && world.isWallWalk(x, y)) return true;
+  return opts.hostile ? world.isWalkableHostile(x, y) : world.isWalkable(x, y);
+}
+
+interface NormalisedOptions {
+  hostile: boolean;
+  garrison: boolean;
+}
+
+/**
+ * Ground and wall top are separate surfaces. A garrison may only cross
+ * between them where the wall itself provides a way up (stairs, a
+ * gatehouse) or where the attacker has set one (a ladder or tower).
+ */
+function transitionAllowed(world: World, fromX: number, fromY: number, toX: number, toY: number, opts: NormalisedOptions): boolean {
+  if (!opts.garrison) return true;
+  const fromWall = world.isWallWalk(fromX, fromY);
+  const toWall = world.isWallWalk(toX, toY);
+  if (fromWall === toWall) return true;
+  return world.isWallAccess(fromX, fromY) || world.isWallAccess(toX, toY);
 }
 
 class MinHeap {
@@ -97,8 +122,8 @@ function octile(dx: number, dy: number): number {
  * result excludes the start tile and includes the target.
  */
 export function findPath(world: World, sx: number, sy: number, tx: number, ty: number, opts?: PathOptions): PathNode[] | null {
-  const hostile = opts?.hostile ?? false;
-  if (!walkable(world, tx, ty, hostile)) return null;
+  const o: NormalisedOptions = { hostile: opts?.hostile ?? false, garrison: opts?.garrison ?? false };
+  if (!walkable(world, tx, ty, o)) return null;
   if (sx === tx && sy === ty) return [];
   const w = world.width;
   const startIdx = sy * w + sx;
@@ -133,8 +158,9 @@ export function findPath(world: World, sx: number, sy: number, tx: number, ty: n
         if (dx === 0 && dy === 0) continue;
         const nx = cx + dx;
         const ny = cy + dy;
-        if (!walkable(world, nx, ny, hostile)) continue;
-        if (dx !== 0 && dy !== 0 && (!walkable(world, cx + dx, cy, hostile) || !walkable(world, cx, cy + dy, hostile))) continue;
+        if (!walkable(world, nx, ny, o)) continue;
+        if (dx !== 0 && dy !== 0 && (!walkable(world, cx + dx, cy, o) || !walkable(world, cx, cy + dy, o))) continue;
+        if (!transitionAllowed(world, cx, cy, nx, ny, o)) continue;
         const nIdx = ny * w + nx;
         const stepBase = dx !== 0 && dy !== 0 ? DIAGONAL : STRAIGHT;
         const tentative = g + stepBase * tileCostMult(world, nIdx);
@@ -164,13 +190,13 @@ export function adjacentTiles(
   fromY: number,
   opts?: PathOptions,
 ): PathNode[] {
-  const hostile = opts?.hostile ?? false;
+  const o: NormalisedOptions = { hostile: opts?.hostile ?? false, garrison: opts?.garrison ?? false };
   const result: PathNode[] = [];
   for (let ty = y - 1; ty <= y + h; ty++) {
     for (let tx = x - 1; tx <= x + w; tx++) {
       const onEdge = tx === x - 1 || tx === x + w || ty === y - 1 || ty === y + h;
       if (!onEdge) continue;
-      if (walkable(world, tx, ty, hostile)) result.push({ x: tx, y: ty });
+      if (walkable(world, tx, ty, o)) result.push({ x: tx, y: ty });
     }
   }
   result.sort((a, b) => {

@@ -58,6 +58,10 @@ import {
   updateRecruitment,
 } from './systems/recruitment';
 import { APPROVAL } from '../data/approvalData';
+import { Fire, Ladder, PitchFire, SiegeEngine, Tunnel } from './entities';
+import { ENGINES, EngineType, GATE_CAPTURE_SECONDS, LADDER_PLACE_SECONDS, TUNNEL_DIG_SECONDS } from '../data/siegeData';
+import { canBuildEngine, engineCost, updateSiege } from './systems/siege';
+import { igniteBuilding, ignitePitchFrom, updateFire } from './systems/fire';
 
 export interface SimConfig {
   seed: number | string;
@@ -134,6 +138,17 @@ export class Simulation {
   /** Losses this game, for the defeat and victory screens. */
   unitsLost = 0;
 
+  /** Siege works: engines, ladders, tunnels and everything alight. */
+  siegeEngines = new Map<number, SiegeEngine>();
+  ladders = new Map<number, Ladder>();
+  tunnels = new Map<number, Tunnel>();
+  /** Building fires, keyed by building id; pitch fires by tile index. */
+  fires = new Map<number, Fire>();
+  pitchFires = new Map<number, PitchFire>();
+  /** Accumulated damage per wall tile index. */
+  wallDamage = new Map<number, number>();
+  engineQueue: Array<{ type: EngineType; ticksLeft: number; buildingId: number }> = [];
+
   private nextPersonId = 1;
   private nextHouseholdId = 1;
   private nextBuildingId = 1;
@@ -145,6 +160,13 @@ export class Simulation {
   private nextCampId = 1;
   private nextUnitId = 1;
   private nextProjectileId = 1;
+  private nextEngineId = 1;
+  private nextLadderId = 1;
+  private nextTunnelId = 1;
+
+  nextLadderIdValue(): number {
+    return this.nextLadderId++;
+  }
 
   nextProjectileIdValue(): number {
     return this.nextProjectileId++;
@@ -232,7 +254,10 @@ export class Simulation {
     updateTrade(this);
     updateBandits(this);
     updateRecruitment(this);
+    this.updateEngineQueue();
     updateCombat(this);
+    updateSiege(this);
+    updateFire(this);
   }
 
   // ------------------------------------------------------------------
@@ -261,6 +286,10 @@ export class Simulation {
       group: 0,
       onWall: false,
       chargeDistance: 0,
+      crewingEngineId: null,
+      siegeWorkTicks: 0,
+      capturingBuildingId: null,
+      oilCooldown: 0,
     };
     this.units.set(unit.id, unit);
     return unit;
@@ -338,6 +367,16 @@ export class Simulation {
     this.buildingDamage.set(building.id, damage);
   }
 
+  /** Torch-bearers and fire throwers set light to what they attack. */
+  tryIgnite(building: Building): void {
+    igniteBuilding(this, building.id);
+  }
+
+  /** Sets a building alight by id, for scenarios and tests. */
+  igniteAt(buildingId: number): boolean {
+    return igniteBuilding(this, buildingId);
+  }
+
   /** A unit stepping on a killing pit springs it. */
   checkTrap(unit: Unit): void {
     if (unit.faction === 0) return; // your own folk know where the pits are
@@ -348,6 +387,218 @@ export class Simulation {
       unit.hp = 0;
       this.onUnitDeath(unit);
     }
+  }
+
+
+  // ------------------------------------------------------------------
+  // Siege support used by the siege and fire systems
+
+  nextEngineIdValue(): number {
+    return this.nextEngineId++;
+  }
+
+  /** Advances engines under construction at the siege workshop. */
+  private updateEngineQueue(): void {
+    for (let i = this.engineQueue.length - 1; i >= 0; i--) {
+      const ticket = this.engineQueue[i];
+      ticket.ticksLeft--;
+      if (ticket.ticksLeft > 0) continue;
+      this.engineQueue.splice(i, 1);
+      const workshop = this.buildings.get(ticket.buildingId);
+      const spot = workshop
+        ? this.findWalkableNear(workshop.x + workshop.w, workshop.y + workshop.h)
+        : this.findWalkableNear(this.startX, this.startY);
+      this.spawnEngine(ticket.type, 0, spot.x, spot.y);
+    }
+  }
+
+  /** Damage to a wall tile; the piece comes down when it is spent. */
+  damageWall(idx: number, amount: number): void {
+    const kind = this.world.walls[idx] as WallKind;
+    const def = WALL_DATA[kind];
+    if (!def) return;
+    const damage = (this.wallDamage.get(idx) ?? 0) + amount;
+    if (damage >= def.hp) {
+      this.breachWall(idx);
+      return;
+    }
+    this.wallDamage.set(idx, damage);
+  }
+
+  /** Removes a wall piece and everything that hung on it. */
+  breachWall(idx: number): void {
+    this.wallDamage.delete(idx);
+    this.world.walls[idx] = WallKind.None;
+    this.world.crenellated[idx] = 0;
+    this.world.markChanged(idx);
+    for (const ladder of [...this.ladders.values()]) {
+      if (ladder.topIdx === idx) this.removeLadder(ladder);
+    }
+    // Anyone standing on the vanished wall falls to the ground beside it.
+    for (const unit of this.units.values()) {
+      if (this.world.idx(Math.round(unit.x), Math.round(unit.y)) !== idx) continue;
+      const spot = this.findWalkableNear(idx % this.world.width, (idx / this.world.width) | 0);
+      unit.x = spot.x;
+      unit.y = spot.y;
+      unit.path = null;
+      unit.onWall = false;
+    }
+  }
+
+  /** A tunnel fired beneath a wall takes a stretch of it down. */
+  collapseWall(idx: number, radius: number): void {
+    const cx = idx % this.world.width;
+    const cy = (idx / this.world.width) | 0;
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const x = cx + dx;
+        const y = cy + dy;
+        if (!this.world.inBounds(x, y)) continue;
+        const i = this.world.idx(x, y);
+        if (this.world.walls[i] !== WallKind.None) this.breachWall(i);
+      }
+    }
+  }
+
+  removeLadder(ladder: Ladder): void {
+    this.ladders.delete(ladder.id);
+    // Only clear the access flag if no other ladder still stands here.
+    let footStillUsed = false;
+    let topStillUsed = false;
+    for (const other of this.ladders.values()) {
+      if (other.footIdx === ladder.footIdx || other.topIdx === ladder.footIdx) footStillUsed = true;
+      if (other.footIdx === ladder.topIdx || other.topIdx === ladder.topIdx) topStillUsed = true;
+    }
+    if (!footStillUsed) this.world.wallAccess[ladder.footIdx] = 0;
+    if (!topStillUsed) this.world.wallAccess[ladder.topIdx] = 0;
+    this.world.markChanged(ladder.footIdx);
+    this.world.markChanged(ladder.topIdx);
+  }
+
+  /** A siege tower against a wall opens a way up at both ends. */
+  openWallAccessAt(fromX: number, fromY: number, wallIdx: number): void {
+    if (this.world.inBounds(fromX, fromY)) {
+      const footIdx = this.world.idx(fromX, fromY);
+      this.world.wallAccess[footIdx] = 1;
+      this.world.markChanged(footIdx);
+    }
+    this.world.wallAccess[wallIdx] = 1;
+    this.world.markChanged(wallIdx);
+  }
+
+  destroyEngine(engine: SiegeEngine): void {
+    for (const id of engine.crewIds) {
+      const crew = this.units.get(id);
+      if (crew) crew.crewingEngineId = null;
+    }
+    this.siegeEngines.delete(engine.id);
+  }
+
+  /** A captured gatehouse opens for its captor's army. */
+  captureGate(gate: Building, faction: number): void {
+    gate.locked = false;
+    gate.capturedBy = faction;
+    for (let ty = gate.y; ty < gate.y + gate.h; ty++) {
+      for (let tx = gate.x; tx < gate.x + gate.w; tx++) {
+        const i = this.world.idx(tx, ty);
+        this.world.gateState[i] = GateState.Open;
+        this.world.markChanged(i);
+      }
+    }
+  }
+
+  /** True when this engineer stands in a gatehouse of his own side. */
+  inOwnGatehouse(unit: Unit): boolean {
+    const x = Math.round(unit.x);
+    const y = Math.round(unit.y);
+    if (!this.world.inBounds(x, y)) return false;
+    const occ = this.world.occupancy[this.world.idx(x, y)];
+    if (occ === 0) return false;
+    const b = this.buildings.get(occ - 1);
+    if (!b || !BUILDING_DATA[b.type].isGate) return false;
+    return (b.capturedBy ?? 0) === unit.faction;
+  }
+
+  /** An oil pot in the armoury, ready for a crew to pour. */
+  oilPotAt(_unit: Unit): boolean {
+    for (const b of this.buildings.values()) {
+      if (b.built && b.type === BuildingType.Armoury && stockGet(b.stock, Good.OilPot) > 0) return true;
+    }
+    return false;
+  }
+
+  consumeOilPot(): void {
+    for (const b of this.buildings.values()) {
+      if (b.built && b.type === BuildingType.Armoury && stockGet(b.stock, Good.OilPot) > 0) {
+        stockAdd(b.stock, Good.OilPot, -1);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Arrow protection for a soldier: the engine he crews, or the best
+   * mantlet or engine he is sheltering behind.
+   */
+  coverAt(unit: Unit): number {
+    let best = 0;
+    if (unit.crewingEngineId !== null) {
+      const own = this.siegeEngines.get(unit.crewingEngineId);
+      if (own) best = ENGINES[own.type].cover;
+    }
+    for (const engine of this.siegeEngines.values()) {
+      if (engine.faction !== unit.faction) continue;
+      const cover = ENGINES[engine.type].cover;
+      if (cover <= best) continue;
+      if (Math.hypot(engine.x - unit.x, engine.y - unit.y) <= 2.5) best = cover;
+    }
+    return best;
+  }
+
+  enginesByIds(ids: readonly number[]): SiegeEngine[] {
+    const result: SiegeEngine[] = [];
+    for (const id of ids) {
+      const engine = this.siegeEngines.get(id);
+      if (engine && engine.faction === 0) result.push(engine);
+    }
+    return result;
+  }
+
+  /** Attaches free engineers to a finished engine. */
+  crewEngine(engine: SiegeEngine): void {
+    const def = ENGINES[engine.type];
+    for (const unit of this.units.values()) {
+      if (engine.crewIds.length >= def.crew) break;
+      if (unit.faction !== engine.faction || unit.type !== UnitType.Engineer) continue;
+      if (unit.crewingEngineId !== null) continue;
+      unit.crewingEngineId = engine.id;
+      engine.crewIds.push(unit.id);
+    }
+  }
+
+  spawnEngine(type: EngineType, faction: number, x: number, y: number): SiegeEngine {
+    const def = ENGINES[type];
+    const spot = this.findWalkableNear(x, y);
+    const engine: SiegeEngine = {
+      id: this.nextEngineIdValue(),
+      type,
+      faction,
+      x: spot.x,
+      y: spot.y,
+      px: spot.x,
+      py: spot.y,
+      hp: def.hp,
+      crewIds: [],
+      order: { kind: 'idle' },
+      path: null,
+      pathIdx: 0,
+      cooldown: 0,
+      planted: false,
+      carcassLoaded: false,
+    };
+    this.siegeEngines.set(engine.id, engine);
+    this.crewEngine(engine);
+    return engine;
   }
 
   unitsByIds(ids: readonly number[]): Unit[] {
@@ -1029,6 +1280,119 @@ export class Simulation {
         for (const unit of this.unitsByIds(command.unitIds)) unit.group = command.group;
         break;
       }
+      case 'buildEngine': {
+        if (!canBuildEngine(this, command.engine).ok) return;
+        const cost = engineCost(this, command.engine);
+        if (!this.takeFromStorage(Good.Planks, cost.planks)) return;
+        this.purse -= cost.gold;
+        let workshopId = 0;
+        for (const b of this.buildings.values()) {
+          if (b.built && b.type === BuildingType.SiegeWorkshop) {
+            workshopId = b.id;
+            break;
+          }
+        }
+        this.engineQueue.push({
+          type: command.engine,
+          ticksLeft: Math.round(ENGINES[command.engine].buildSeconds * TICKS_PER_SECOND),
+          buildingId: workshopId,
+        });
+        break;
+      }
+      case 'orderEngineMove': {
+        for (const engine of this.enginesByIds(command.engineIds)) {
+          engine.order = { kind: 'move', tx: command.x, ty: command.y };
+          engine.path = null;
+        }
+        break;
+      }
+      case 'orderEngineAttackWall': {
+        if (!this.world.inBounds(command.x, command.y)) return;
+        const idx = this.world.idx(command.x, command.y);
+        for (const engine of this.enginesByIds(command.engineIds)) {
+          engine.order = { kind: 'attackWall', tileIdx: idx };
+          engine.path = null;
+        }
+        break;
+      }
+      case 'orderEngineAttackBuilding': {
+        for (const engine of this.enginesByIds(command.engineIds)) {
+          engine.order = { kind: 'attackBuilding', buildingId: command.buildingId };
+          engine.path = null;
+        }
+        break;
+      }
+      case 'orderEngineAssault': {
+        if (!this.world.inBounds(command.x, command.y)) return;
+        const idx = this.world.idx(command.x, command.y);
+        for (const engine of this.enginesByIds(command.engineIds)) {
+          engine.order = { kind: 'assault', tileIdx: idx };
+          engine.path = null;
+        }
+        break;
+      }
+      case 'loadCarcass': {
+        for (const engine of this.enginesByIds(command.engineIds)) {
+          if (ENGINES[engine.type].canFlingCarcass) engine.carcassLoaded = true;
+        }
+        break;
+      }
+      case 'placeLadder': {
+        for (const unit of this.unitsByIds(command.unitIds)) {
+          if (!UNITS[unit.type].placesLadder || unit.siegeWorkTicks > 0) continue;
+          unit.siegeWorkTicks = LADDER_PLACE_SECONDS * TICKS_PER_SECOND;
+        }
+        break;
+      }
+      case 'digTunnel': {
+        if (!this.world.inBounds(command.x, command.y)) return;
+        const idx = this.world.idx(command.x, command.y);
+        if (this.world.walls[idx] === WallKind.None) return;
+        for (const unit of this.unitsByIds(command.unitIds)) {
+          if (!UNITS[unit.type].tunnels || unit.siegeWorkTicks > 0) continue;
+          const tunnel: Tunnel = {
+            id: this.nextTunnelId++,
+            faction: unit.faction,
+            targetIdx: idx,
+            ticksLeft: TUNNEL_DIG_SECONDS * TICKS_PER_SECOND,
+            diggerId: unit.id,
+          };
+          this.tunnels.set(tunnel.id, tunnel);
+          unit.siegeWorkTicks = tunnel.ticksLeft;
+          unit.order = { kind: 'move', tx: command.x, ty: command.y, attackMove: false };
+          unit.path = null;
+        }
+        break;
+      }
+      case 'captureGate': {
+        const gate = this.buildings.get(command.buildingId);
+        if (!gate || !BUILDING_DATA[gate.type].isGate) return;
+        for (const unit of this.unitsByIds(command.unitIds)) {
+          if (!UNITS[unit.type].canClimbWalls) continue;
+          unit.capturingBuildingId = gate.id;
+          unit.siegeWorkTicks = GATE_CAPTURE_SECONDS * TICKS_PER_SECOND;
+          unit.order = { kind: 'move', tx: gate.x, ty: gate.y, attackMove: false };
+          unit.path = null;
+        }
+        break;
+      }
+      case 'lightBraziers': {
+        for (const b of this.buildings.values()) {
+          if (b.built && b.type === BuildingType.Brazier) {
+            ignitePitchFrom(this, b.x + b.w / 2, b.y + b.h / 2);
+          }
+        }
+        break;
+      }
+      case 'garrisonWall': {
+        if (!this.world.inBounds(command.x, command.y)) return;
+        for (const unit of this.unitsByIds(command.unitIds)) {
+          unit.order = { kind: 'move', tx: command.x, ty: command.y, attackMove: false };
+          unit.path = null;
+          unit.pathIdx = 0;
+        }
+        break;
+      }
       case 'debugAddGood': {
         const storages = this.storagesAccepting(command.good);
         if (storages.length > 0) stockAdd(storages[0].stock, command.good, command.qty);
@@ -1478,6 +1842,18 @@ export class Simulation {
     }
     for (const t of this.recruitQueue) h.u8(t.unitType).u32(t.ticksLeft).u32(t.buildingId);
     for (const [id, damage] of this.buildingDamage) h.u32(id).f32(damage);
+    h.u32(this.nextEngineId).u32(this.nextLadderId).u32(this.nextTunnelId);
+    for (const e of this.siegeEngines.values()) {
+      h.u32(e.id).u8(e.type).u8(e.faction).f32(e.x).f32(e.y).f32(e.hp).u8(e.crewIds.length);
+      h.u8(e.order.kind === 'idle' ? 0 : e.order.kind === 'move' ? 1 : e.order.kind === 'attackBuilding' ? 2 : e.order.kind === 'attackWall' ? 3 : 4);
+      h.u32(e.cooldown).u8(e.planted ? 1 : 0).u8(e.carcassLoaded ? 1 : 0);
+    }
+    for (const l of this.ladders.values()) h.u32(l.id).u32(l.footIdx).u32(l.topIdx).f32(l.hp);
+    for (const t of this.tunnels.values()) h.u32(t.id).u32(t.targetIdx).u32(Math.max(0, t.ticksLeft)).u32(t.diggerId);
+    for (const f of this.fires.values()) h.u32(f.buildingId).u32(Math.max(0, f.ticksLeft)).u32(Math.max(0, f.fightTicks));
+    for (const f of this.pitchFires.values()) h.u32(f.tileIdx).u32(Math.max(0, f.ticksLeft));
+    for (const [idx, damage] of this.wallDamage) h.u32(idx).f32(damage);
+    for (const t of this.engineQueue) h.u8(t.type).u32(t.ticksLeft).u32(t.buildingId);
     this.world.hashInto(h);
     for (const p of this.people.values()) {
       h.u32(p.id).u32(p.householdId).f32(p.x).f32(p.y);
@@ -1536,6 +1912,8 @@ function orderKindId(order: Unit['order']): number {
       return 2;
     case 'attackBuilding':
       return 3;
+    case 'attackEngine':
+      return 6;
     case 'patrol':
       return 4;
     case 'rout':

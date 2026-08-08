@@ -113,3 +113,20 @@ Noted for later, not fixed now:
 - The demo's scripted driver runs once per frame rather than per tick, so its timings differ between the browser and headless runs; troops appear later in-browser. Harmless for a playtest script, but the tutorial scenario in M9 should be tick-scheduled.
 - Units have no local avoidance and stack on the same tile in melee. It reads acceptably at this zoom but wants flow-field or boids separation before the 800-unit performance target.
 - Wall tops are not yet a second walkable layer, so archers must be placed on wall tiles by other means. That lands with the siege work in M7.
+
+## M7
+
+Playtested via the demo (siege workshop, smelter and a catapult and ram raised alongside the garrison) plus the siege suite: twenty tests covering engine construction and refusal, trebuchet and ram behaviour, all five ways through a wall, fire, pitch, oil, and the three reference castles from both a cost-appropriate and an under-resourced assault.
+
+Findings, worst first:
+
+1. **Every siege engine was useless because its crew was shot dead.** Crews stood where they were raised while the engine rolled off alone, so four engineers died inside twenty seconds and the engine froze. Three linked fixes: crews now push and shelter behind their engine, the `cover` stat that had been declared but never read now reduces incoming arrow fire, and engineers were toughened from 40 hit points to 90 with leather.
+2. **Attackers deadlocked one tile short of their target.** Reach was measured centre to centre while pathing aimed at a fixed corner, so a unit would arrive, find itself out of range, re-path to the same tile, and stand there forever. Now distance is measured to the nearest edge of the footprint and pathing picks the nearest free adjacent tile.
+3. **Siege engines could not be destroyed at all.** Nothing in the game could damage them, which quietly broke the design's "cavalry beats siege" counter. Units can now target engines, with siege and fire doing real damage and blades doing little.
+
+Noted for later, not fixed now:
+
+- The assault scenarios drive the attackers with a scripted commander in `tools/balance/castles.ts`. That logic (standoff placement, widening a breach, fighting through rather than past a garrison) is exactly what the AI lords need in M8, and should move into the AI rather than staying in the test harness.
+- Ladders and siege towers open a way up but nothing yet knocks a ladder down; defenders should be able to push them off the wall.
+- Oil pours automatically whenever an enemy comes within reach of a crewed gatehouse. That reads well but gives the player no timing decision; a manual pour order would be better once the siege UI gets a proper pass in M9.
+- A trebuchet, being immobile once planted, can breach a wall and then have nothing left it can reach. That is correct behaviour, but the player needs a clear "this engine has no target" indicator; the renderer currently only flags a missing crew.

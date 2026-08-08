@@ -20,7 +20,8 @@ import {
 import { WALL_DAMAGE_BONUS, WALL_RANGE_BONUS, WallKind } from '../../data/castleData';
 import { TICKS_PER_SECOND, WINTER_MOVE_PENALTY } from '../../data/config';
 import { Season } from '../calendar';
-import { findPath } from '../path';
+import { adjacentTiles, findPath } from '../path';
+import { PathNode } from '../entities';
 
 /**
  * Unit movement, target acquisition, damage resolution, projectiles
@@ -46,6 +47,13 @@ export function updateCombat(sim: Simulation): void {
 
   updateProjectiles(sim);
   reapDead(sim);
+}
+
+/** Distance from a point to the nearest edge of a tile rectangle. */
+export function rectDistance(px: number, py: number, x: number, y: number, w: number, h: number): number {
+  const dx = Math.max(x - px, 0, px - (x + w - 1));
+  const dy = Math.max(y - py, 0, py - (y + h - 1));
+  return Math.hypot(dx, dy);
 }
 
 function isOnWall(sim: Simulation, unit: Unit): boolean {
@@ -134,7 +142,13 @@ function updateUnit(sim: Simulation, unit: Unit, seasonMult: number): void {
             ? Math.max(ATTACK_REACH, def.range > 0 ? effectiveRange(unit) : ATTACK_REACH)
             : AGGRO_RADIUS;
       const target = acquireTarget(sim, unit, radius);
-      if (target) unit.order = { kind: 'attack', targetId: target.id };
+      if (target) {
+        unit.order = { kind: 'attack', targetId: target.id };
+        return;
+      }
+      // Nothing living in reach: shoot at the engines instead.
+      const engine = acquireEngine(sim, unit, radius);
+      if (engine) unit.order = { kind: 'attackEngine', engineId: engine.id };
       return;
     }
     case 'move': {
@@ -150,6 +164,7 @@ function updateUnit(sim: Simulation, unit: Unit, seasonMult: number): void {
       if (!unit.path) {
         const path = findPath(sim.world, Math.round(unit.x), Math.round(unit.y), order.tx, order.ty, {
           hostile: unit.faction !== 0,
+          garrison: true,
         });
         if (!path) {
           unit.order = { kind: 'idle' };
@@ -225,21 +240,34 @@ function updateUnit(sim: Simulation, unit: Unit, seasonMult: number): void {
       unit.chargeDistance += Math.hypot(unit.x - before.x, unit.y - before.y);
       return;
     }
-    case 'attackBuilding': {
-      const building = sim.buildings.get(unit.order.buildingId);
-      if (!building) {
+    case 'attackEngine': {
+      const engine = sim.siegeEngines.get(unit.order.engineId);
+      if (!engine || engine.hp <= 0) {
+        unit.order = { kind: 'idle' };
+        unit.path = null;
+        return;
+      }
+      const dist = Math.hypot(engine.x - unit.x, engine.y - unit.y);
+      const reach = def.range > 0 ? effectiveRange(unit) : ATTACK_REACH;
+      if (dist <= reach) {
+        unit.path = null;
+        if (unit.cooldown === 0) {
+          unit.cooldown = Math.round(def.attackInterval * TICKS_PER_SECOND);
+          // Engines are structures: siege and fire tell, blades do not.
+          let damage = outgoingDamage(sim, unit);
+          if (def.damageType === 'siege') damage *= SIEGE_VS_STRUCTURE;
+          else if (def.damageType === 'fire') damage *= 2;
+          else damage *= 0.5;
+          engine.hp -= damage;
+        }
+        return;
+      }
+      if (unit.stance === 'standGround') {
         unit.order = { kind: 'idle' };
         return;
       }
-      const dist = Math.hypot(building.x + building.w / 2 - unit.x, building.y + building.h / 2 - unit.y);
-      const reach = Math.max(def.range, ATTACK_REACH) + Math.max(building.w, building.h) / 2;
-      if (dist <= reach) {
-        unit.path = null;
-        if (unit.cooldown === 0) attackBuilding(sim, unit, building);
-        return;
-      }
-      if (!unit.path || unit.pathIdx >= unit.path.length) {
-        const path = findPath(sim.world, Math.round(unit.x), Math.round(unit.y), building.x - 1, building.y - 1, {
+      if (!unit.path || unit.pathIdx >= unit.path.length || sim.tick % 20 === 0) {
+        const path = findPath(sim.world, Math.round(unit.x), Math.round(unit.y), Math.round(engine.x), Math.round(engine.y), {
           hostile: unit.faction !== 0,
         });
         if (!path) {
@@ -247,6 +275,41 @@ function updateUnit(sim: Simulation, unit: Unit, seasonMult: number): void {
           return;
         }
         unit.path = path;
+        unit.pathIdx = 0;
+      }
+      moveUnit(sim, unit, seasonMult);
+      return;
+    }
+    case 'attackBuilding': {
+      const building = sim.buildings.get(unit.order.buildingId);
+      if (!building) {
+        unit.order = { kind: 'idle' };
+        return;
+      }
+      // Measure to the nearest point of the footprint, not its centre,
+      // so a big building is reachable from any face.
+      const dist = rectDistance(unit.x, unit.y, building.x, building.y, building.w, building.h);
+      const reach = Math.max(def.range, ATTACK_REACH);
+      if (dist <= reach) {
+        unit.path = null;
+        if (unit.cooldown === 0) attackBuilding(sim, unit, building);
+        return;
+      }
+      if (!unit.path || unit.pathIdx >= unit.path.length) {
+        const sx = Math.round(unit.x);
+        const sy = Math.round(unit.y);
+        const spots = adjacentTiles(sim.world, building.x, building.y, building.w, building.h, sx, sy, {
+          hostile: unit.faction !== 0,
+        });
+        let found: PathNode[] | null = null;
+        for (let i = 0; i < Math.min(6, spots.length) && !found; i++) {
+          found = findPath(sim.world, sx, sy, spots[i].x, spots[i].y, { hostile: unit.faction !== 0 });
+        }
+        if (!found || found.length === 0) {
+          unit.order = { kind: 'idle' };
+          return;
+        }
+        unit.path = found;
         unit.pathIdx = 0;
       }
       moveUnit(sim, unit, seasonMult);
@@ -277,6 +340,22 @@ function acquireTarget(sim: Simulation, unit: Unit, radius: number): Unit | null
     if (d <= searchRadius && d < bestDist) {
       bestDist = d;
       best = other;
+    }
+  }
+  return best;
+}
+
+/** Nearest enemy siege engine within radius, or null. */
+function acquireEngine(sim: Simulation, unit: Unit, radius: number) {
+  const searchRadius = Math.max(radius, UNITS[unit.type].range > 0 ? effectiveRange(unit) : 0);
+  let best = null;
+  let bestDist = Infinity;
+  for (const engine of sim.siegeEngines.values()) {
+    if (engine.faction === unit.faction || engine.hp <= 0) continue;
+    const d = Math.hypot(engine.x - unit.x, engine.y - unit.y);
+    if (d <= searchRadius && d < bestDist) {
+      bestDist = d;
+      best = engine;
     }
   }
   return best;
@@ -354,6 +433,10 @@ export function applyDamage(
     if (sim.world.crenellated[idx] === 1) damage *= CRENELLATION_COVER;
   }
 
+  // A crew sheltering behind their engine, or troops behind a mantlet,
+  // take far less from arrows.
+  if (ranged) damage *= 1 - sim.coverAt(target);
+
   target.hp -= damage;
   target.courage -= damage * MORALE.perDamage;
   if (target.hp <= 0) onUnitKilled(sim, target);
@@ -362,6 +445,8 @@ export function applyDamage(
 function attackBuilding(sim: Simulation, unit: Unit, building: Building): void {
   const def = UNITS[unit.type];
   unit.cooldown = Math.round(def.attackInterval * TICKS_PER_SECOND);
+  // Torch-bearers do their real work by setting the place alight.
+  if (def.ignitesBuildings) sim.tryIgnite(building);
   if (def.damage <= 0) return;
   let damage = def.damage;
   // Only siege damage truly bites stone; hacking at it is near futile.

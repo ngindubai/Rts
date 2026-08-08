@@ -6,6 +6,7 @@ import { BackyardExtension } from '../data/economyData';
 import { Good } from '../data/goodsData';
 import { TrapKind, WallKind } from '../data/castleData';
 import { UnitType } from '../data/unitData';
+import { EngineType } from '../data/siegeData';
 import { Stance } from './entities';
 
 /**
@@ -49,6 +50,17 @@ export type Command =
   | { type: 'orderStop'; unitIds: number[] }
   | { type: 'setStance'; unitIds: number[]; stance: Stance }
   | { type: 'setControlGroup'; unitIds: number[]; group: number }
+  | { type: 'buildEngine'; engine: EngineType }
+  | { type: 'orderEngineMove'; engineIds: number[]; x: number; y: number }
+  | { type: 'orderEngineAttackWall'; engineIds: number[]; x: number; y: number }
+  | { type: 'orderEngineAttackBuilding'; engineIds: number[]; buildingId: number }
+  | { type: 'orderEngineAssault'; engineIds: number[]; x: number; y: number }
+  | { type: 'loadCarcass'; engineIds: number[] }
+  | { type: 'placeLadder'; unitIds: number[] }
+  | { type: 'digTunnel'; unitIds: number[]; x: number; y: number }
+  | { type: 'captureGate'; unitIds: number[]; buildingId: number }
+  | { type: 'lightBraziers' }
+  | { type: 'garrisonWall'; unitIds: number[]; x: number; y: number }
   | { type: 'debugAddGood'; good: Good; qty: number }
   | { type: 'debugPaintTerrain'; x: number; y: number; terrain: Terrain }
   | { type: 'debugAdjustFertility'; x: number; y: number; crop: 'grain' | 'vegetable' | 'flax'; delta: number };

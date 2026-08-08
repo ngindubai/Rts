@@ -40,6 +40,8 @@ URL parameters for quick testing until the skirmish setup screen lands: `?seed=m
 
 The build menu sits bottom centre with five categories: **Ground** (roads, cobbles, burgage plots, fields, storage), **Food** (farmhouse, mill, bakery, forager, fisher, hunter, pigsty, dairy, pasture, hitching post), **Industry** (woodcutter, quarry, mines, pitch rig, sawpit, splitting block, kiln, tannery, weaver, tailor, cobbler, malthouse, brewery), **Town** (tavern, well, chapel, church, market square, trading post) and **Castle** (walls, stairs, gates, crenellations, moats, traps, towers, gatehouses, braziers).
 
+The **Host** panel also runs the siege works: engineers, laddermen and tunnellers, and the five engines (battering ram, catapult, trebuchet, siege tower, portable mantlet) built at a siege workshop for purse gold and planks. There are five ways through a wall: rams at the gate, stone-throwers at the wall face, tunnellers underneath, ladders and siege towers over the top, and assassins prising a gatehouse open. The defender answers with crenellations, boiling oil rendered from pitch at the smelter, and pitch ditches lit from a brazier.
+
 Click **Host** in the top bar for recruitment: the barracks trains regulars for purse gold plus armoury equipment, the mercenary post hires sellswords for gold and an ongoing wage, and the levy musters villagers straight out of the workforce.
 
 Production and processing buildings need a family assigned from their panel. Click the approval figure for the settlement breakdown and tax sliders, the settlement name for the development tree, and the ledgers for the trade route manager. Add `&demo=1` to the URL for a scripted village with a castle.

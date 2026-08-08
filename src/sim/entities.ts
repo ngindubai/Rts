@@ -3,6 +3,7 @@ import { BuildingType } from '../data/buildingData';
 import { RotationSlot } from '../data/cropsData';
 import { BackyardExtension } from '../data/economyData';
 import { DamageType, UnitType } from '../data/unitData';
+import { EngineType } from '../data/siegeData';
 
 export interface PathNode {
   x: number;
@@ -120,6 +121,8 @@ export interface Building {
   serviceDebt: number;
   /** Gatehouses only: barred against everyone when locked. */
   locked: boolean;
+  /** Faction a gatehouse now answers to, if it has been taken. */
+  capturedBy?: number;
 }
 
 export interface Plot {
@@ -180,6 +183,7 @@ export type UnitOrder =
   | { kind: 'move'; tx: number; ty: number; attackMove: boolean }
   | { kind: 'attack'; targetId: number }
   | { kind: 'attackBuilding'; buildingId: number }
+  | { kind: 'attackEngine'; engineId: number }
   | { kind: 'patrol'; ax: number; ay: number; bx: number; by: number; towardB: boolean }
   | { kind: 'rout'; untilTick: number };
 
@@ -210,6 +214,14 @@ export interface Unit {
   onWall: boolean;
   /** Distance covered while closing, for the knight's charge. */
   chargeDistance: number;
+  /** Siege engine this engineer crews, or null. */
+  crewingEngineId: number | null;
+  /** Ticks of work in progress: laddering, tunnelling, capturing a gate. */
+  siegeWorkTicks: number;
+  /** Gatehouse this assassin is prising open, or null. */
+  capturingBuildingId: number | null;
+  /** Ticks before this unit may pour oil again. */
+  oilCooldown: number;
 }
 
 export interface Projectile {
@@ -229,6 +241,69 @@ export interface Projectile {
   targetId: number;
   /** Ranged shots from a wall carry the height bonus. */
   fromWall: boolean;
+}
+
+export type EngineOrder =
+  | { kind: 'idle' }
+  | { kind: 'move'; tx: number; ty: number }
+  | { kind: 'attackBuilding'; buildingId: number }
+  | { kind: 'attackWall'; tileIdx: number }
+  | { kind: 'assault'; tileIdx: number };
+
+export interface SiegeEngine {
+  id: number;
+  type: EngineType;
+  faction: number;
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  hp: number;
+  /** Engineer unit ids crewing it; it is inert while short-handed. */
+  crewIds: number[];
+  order: EngineOrder;
+  path: PathNode[] | null;
+  pathIdx: number;
+  cooldown: number;
+  /** A trebuchet planted where it stands can no longer be moved. */
+  planted: boolean;
+  /** Loaded with a carcass rather than a stone. */
+  carcassLoaded: boolean;
+}
+
+/** A scaling ladder propped against a wall tile. */
+export interface Ladder {
+  id: number;
+  faction: number;
+  /** Ground tile the ladder foot stands on. */
+  footIdx: number;
+  /** Wall tile it reaches. */
+  topIdx: number;
+  hp: number;
+}
+
+/** A tunnel being dug beneath a wall tile. */
+export interface Tunnel {
+  id: number;
+  faction: number;
+  targetIdx: number;
+  /** Ticks of digging still needed. */
+  ticksLeft: number;
+  diggerId: number;
+}
+
+/** A building alight, and how long it has left to burn. */
+export interface Fire {
+  buildingId: number;
+  ticksLeft: number;
+  /** Ticks of bucket work still needed to put it out. */
+  fightTicks: number;
+}
+
+/** Burning pitch on a ground tile. */
+export interface PitchFire {
+  tileIdx: number;
+  ticksLeft: number;
 }
 
 export type CaravanState = 'loading' | 'outbound' | 'away' | 'returning' | 'unloading';

@@ -47,6 +47,8 @@ export class World {
   traps: Uint8Array;
   /** Gate passage: not a gate, open to friendlies, locked. */
   gateState: Uint8Array;
+  /** Ladder or siege tower set here, joining ground to wall top. */
+  wallAccess: Uint8Array;
 
   /**
    * Tiles whose appearance changed this frame, for the renderer to
@@ -75,6 +77,7 @@ export class World {
     this.moat = new Uint8Array(n);
     this.traps = new Uint8Array(n);
     this.gateState = new Uint8Array(n);
+    this.wallAccess = new Uint8Array(n);
   }
 
   idx(x: number, y: number): number {
@@ -105,6 +108,26 @@ export class World {
     if (wall !== WallKind.None && wall !== WallKind.WoodenGate) return false;
     if (this.occupancy[i] !== 0) return this.gateState[i] === GateState.Open;
     return true;
+  }
+
+  /**
+   * A wall top a soldier may stand on. Gates have no walk; solid wall
+   * pieces and stairs do.
+   */
+  isWallWalk(x: number, y: number): boolean {
+    if (!this.inBounds(x, y)) return false;
+    const wall = this.walls[this.idx(x, y)] as WallKind;
+    return wall === WallKind.Palisade || wall === WallKind.Stone || wall === WallKind.HighStone || wall === WallKind.Stairs;
+  }
+
+  /**
+   * A tile where ground and wall top meet: the defender's own stairs,
+   * or an attacker's ladder or siege tower propped against the wall.
+   */
+  isWallAccess(x: number, y: number): boolean {
+    if (!this.inBounds(x, y)) return false;
+    const i = this.idx(x, y);
+    return this.walls[i] === WallKind.Stairs || this.wallAccess[i] === 1;
   }
 
   /** Walkability for raiders: every gate and wall bars them. */
@@ -153,5 +176,6 @@ export class World {
     h.bytes(this.moat);
     h.bytes(this.traps);
     h.bytes(this.gateState);
+    h.bytes(this.wallAccess);
   }
 }

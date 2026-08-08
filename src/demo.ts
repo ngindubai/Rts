@@ -5,6 +5,7 @@ import { Terrain, Deposit } from './sim/terrain';
 import { Good } from './data/goodsData';
 import { TrapKind, WallKind } from './data/castleData';
 import { UnitType } from './data/unitData';
+import { EngineType } from './data/siegeData';
 
 /**
  * Scripted demo scenario for playtesting (?demo=1): draws roads and
@@ -61,6 +62,8 @@ export function startDemo(sim: Simulation): () => void {
   if (splitSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.SplittingBlock, ...splitSpot }, 22);
   const tradeSpot = findPlacementNear(sim, BuildingType.TradingPost, { x: baseX + 10, y: baseY + 6 });
   if (tradeSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.TradingPost, ...tradeSpot }, 24);
+  const smelterSpot = findPlacementNear(sim, BuildingType.Smelter, { x: baseX + 6, y: baseY - 6 });
+  if (smelterSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.Smelter, ...smelterSpot }, 30);
   // Staff production buildings as they finish; ids come from observed
   // state so the script survives placement rejections. Fields are
   // placed once the village footprint has settled, so their ground is
@@ -71,7 +74,13 @@ export function startDemo(sim: Simulation): () => void {
   let castleBuilt = false;
   let troopsRaised = false;
   let barracksPlaced = false;
+  let siegeRaised = false;
   return () => {
+    if (!siegeRaised && sim.tick > 150) {
+      siegeRaised = true;
+      const spot = findPlacementNear(sim, BuildingType.SiegeWorkshop, { x: baseX + 12, y: baseY - 8 });
+      if (spot) sim.issue({ type: 'placeBuilding', building: BuildingType.SiegeWorkshop, ...spot });
+    }
     if (!barracksPlaced && sim.tick > 90) {
       barracksPlaced = true;
       const spot = findPlacementNear(sim, BuildingType.Barracks, { x: baseX - 2, y: baseY - 6 });
@@ -88,6 +97,12 @@ export function startDemo(sim: Simulation): () => void {
         for (let i = 0; i < 4; i++) sim.issue({ type: 'recruit', unit: UnitType.Spearman }, sim.tick + 10 + i * 20);
         for (let i = 0; i < 4; i++) sim.issue({ type: 'recruit', unit: UnitType.Archer }, sim.tick + 100 + i * 20);
         for (let i = 0; i < 2; i++) sim.issue({ type: 'recruit', unit: UnitType.Swordsman }, sim.tick + 200 + i * 20);
+        // A siege train to show the engines off, once the workshop stands.
+        sim.issue({ type: 'debugAddGood', good: Good.Planks, qty: 40 }, sim.tick + 300);
+        for (let i = 0; i < 2; i++) sim.issue({ type: 'recruit', unit: UnitType.Engineer }, sim.tick + 320 + i * 20);
+        sim.issue({ type: 'buildEngine', engine: EngineType.Catapult }, sim.tick + 460);
+        for (let i = 0; i < 2; i++) sim.issue({ type: 'recruit', unit: UnitType.Engineer }, sim.tick + 500 + i * 20);
+        sim.issue({ type: 'buildEngine', engine: EngineType.BatteringRam }, sim.tick + 640);
       }
     }
     if (!castleBuilt && sim.tick > 60) {

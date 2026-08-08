@@ -3,6 +3,8 @@ import { InputController } from './inputController';
 import { BARRACKS_UNITS, MERCENARY_UNITS, RETINUE_MAX, UNITS, UnitType } from '../data/unitData';
 import { GOODS } from '../data/goodsData';
 import { canRecruit, armouryStock } from '../sim/systems/recruitment';
+import { ENGINES, ENGINE_LIST, EngineType } from '../data/siegeData';
+import { canBuildEngine, engineCost } from '../sim/systems/siege';
 
 /** Recruitment and levy panel, opened from the top bar. */
 export class ArmyPanel {
@@ -19,6 +21,19 @@ export class ArmyPanel {
       const recruit = target.dataset.recruit;
       if (recruit !== undefined) {
         this.sim.issue({ type: 'recruit', unit: Number(recruit) as UnitType });
+        return;
+      }
+      const engine = target.dataset.engine;
+      if (engine !== undefined) {
+        this.sim.issue({ type: 'buildEngine', engine: Number(engine) as EngineType });
+        return;
+      }
+      if (target.dataset.action === 'braziers') {
+        this.sim.issue({ type: 'lightBraziers' });
+        return;
+      }
+      if (target.dataset.action === 'ladder') {
+        this.sim.issue({ type: 'placeLadder', unitIds: [...this.input.selectedUnits] });
         return;
       }
       if (target.dataset.action === 'muster') {
@@ -66,6 +81,28 @@ export class ArmyPanel {
     html += this.recruitList(MERCENARY_UNITS);
     html += `<h4>Retinue</h4>`;
     html += this.recruitList([UnitType.RetinueGuard]);
+
+    html += `<h4>Siege works</h4>`;
+    html += this.recruitList([UnitType.Engineer, UnitType.Ladderman, UnitType.Tunneller]);
+    html += `<div class="recruit-row">`;
+    for (const type of ENGINE_LIST) {
+      const def = ENGINES[type];
+      const cost = engineCost(this.sim, type);
+      const check = canBuildEngine(this.sim, type);
+      const title = `${def.description} ${cost.gold} gold and ${cost.planks} planks, ${def.crew} engineers.${
+        check.ok ? '' : ` (${check.reason})`
+      }`;
+      html += `<button data-engine="${type}" title="${title}" ${check.ok ? '' : 'disabled'}>${def.name} ${cost.gold}g</button>`;
+    }
+    html += `</div>`;
+    if (this.sim.siegeEngines.size > 0) {
+      const counts = new Map<EngineType, number>();
+      for (const e of this.sim.siegeEngines.values()) counts.set(e.type, (counts.get(e.type) ?? 0) + 1);
+      html += `<p>In the field: ${[...counts.entries()].map(([t, n]) => `${n} ${ENGINES[t].name.toLowerCase()}`).join(', ')}</p>`;
+    }
+    if (this.sim.engineQueue.length > 0) html += `<p>${this.sim.engineQueue.length} engine(s) under construction</p>`;
+    html += `<button data-action="braziers">Light the braziers</button>`;
+    html += `<button data-action="ladder">Set ladders (selected)</button>`;
 
     if (html !== this.lastHtml) {
       this.lastHtml = html;
