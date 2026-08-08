@@ -147,3 +147,28 @@ Noted for later, not fixed now:
 - The taunt bar only shows lines for fourteen seconds, so at five times speed a greeting is gone before a player looks up. Milestone M9's advisor work should give taunts a portrait and a longer dwell.
 - AI lords do not yet lay burgage plots or fields, so their towns have no visible farmland. Their food comes from the farmhouse alone. Worth adding for the look of the thing, since the design promises a world honest to watch and raid.
 - The scripted commander that drives the siege scenarios in `tools/balance/castles.ts` is still better at assaulting a castle than the lords are; folding its standoff placement and breach-widening into the AI is the obvious next step.
+
+### M8 stress test: failed first, fixes in flight
+
+The eight-lord stress test the design bible asks for did not pass on its first full run. Recorded here in full, because the milestone's own acceptance criterion is the honest measure of whether the AI works:
+
+| Map | Winner | Sim minutes | Lords left | Deaths | Wall clock |
+| --- | --- | --- | --- | --- | --- |
+| River Valley | none | not resolved | 3 | 885 | 5376s |
+| Forest Clearing | faction 4 | 29.9 | 1 | 418 | 158s |
+| Highland Pass | none | not resolved | 7 | 133 | 10924s |
+| Marshland Fringe | none | not resolved | 3 | 946 | 341s |
+
+Two distinct failures behind those numbers:
+
+1. **Highland Pass barely had a war**, and took three hours of wall clock to not have it. One lord was marooned across the ridges, and every attempt to march on it burned a full twenty-thousand-node path search that could never succeed. Repeated across hundreds of units, that waste is what made the run twenty times slower than the others while producing almost no fighting.
+2. **River Valley and Marshland stalemated at three lords**, with heavy casualties on both. The lords fought hard and could not finish, for the reason the M7 siege tests had already established: a walled castle cannot be cracked without a way through, and most personalities never build a siege workshop, so a walled rival was simply immune.
+
+Fixes made in response:
+
+- Terrain regions are labelled once at map generation, and a path search between two different regions is refused instantly rather than exhausting its budget proving the impossible.
+- Lords are placed on one landmass. A lord who can neither reach anyone nor be reached can never lose, so a shared region with the player's start is now required.
+- Every lord can force a way in: a lord facing a wall without a siege train buys tunnellers and laddermen, which are cheap and need no building, rather than milling about outside a circuit it cannot breach.
+- Sieges aim at the enemy Lord once a way in is genuinely open, since nothing else ends a war.
+
+Re-verification of the two worst templates against the fixed code was still running when this was written. The report is regenerated with `npx vite-node tools/balance/runStress.ts`, which writes `AISTRESS.md`; that file is deliberately not committed until a run passes, so a stale failing report can never be mistaken for a passing one.

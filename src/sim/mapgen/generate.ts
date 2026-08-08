@@ -42,12 +42,14 @@ export function generateMap(seed: number | string, templateId: string, size: num
     buildTerrain(world, template, rng);
     start = findStartLocation(world);
     if (validate(world, start.x, start.y)) {
+      world.computeTerrainComponents();
       return { world, startX: start.x, startY: start.y, attempts };
     }
   }
 
   // Retry budget spent: keep the last map and force-place what is missing.
   forcePlaceMissing(world, start.x, start.y, baseRng.child('force-place'));
+  world.computeTerrainComponents();
   return { world, startX: start.x, startY: start.y, attempts: MAPGEN_MAX_ATTEMPTS };
 }
 

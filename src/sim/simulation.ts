@@ -4,6 +4,7 @@ import { generateMap } from './mapgen/generate';
 import { calendarAt, CalendarState, Season } from './calendar';
 import { Command, StampedCommand } from './commands';
 import { StateHasher } from './hash';
+import { findPath } from './path';
 import { Deposit, Terrain } from './terrain';
 import { Building, Field, Household, Ox, Person, Plot, stockAdd, stockGet } from './entities';
 import { BUILDING_DATA, BuildingType, SiteRequirement } from '../data/buildingData';
@@ -285,6 +286,7 @@ export class Simulation {
    */
   setupLords(setups: AiSetup[]): void {
     const rng = this.rng.child('lord-homes');
+    const anchor = this.findWalkableNear(this.startX, this.startY);
     const taken: Array<{ x: number; y: number }> = [{ x: this.startX, y: this.startY }];
     const minGap = Math.max(30, Math.floor(this.world.width * 0.22));
     for (let i = 0; i < setups.length; i++) {
@@ -299,9 +301,22 @@ export class Simulation {
         const y = Math.round(this.world.height / 2 + Math.sin(angle) * radius);
         if (!this.hasBuildableRoom(x, y, 14)) continue;
         if (taken.some((t) => Math.hypot(t.x - x, t.y - y) < minGap - tries * 0.15)) continue;
+        // A lord marooned across a mountain or a river can neither be
+        // beaten nor beat anyone: the war would never end.
+        if (this.world.separated(x, y, anchor.x, anchor.y)) continue;
         home = { x, y };
       }
-      if (!home) home = this.findWalkableNear(rng.range(20, this.world.width - 20), rng.range(20, this.world.height - 20));
+      if (!home) {
+        // Last resort: anywhere on the main landmass with room enough.
+        for (let tries = 0; tries < 4000 && !home; tries++) {
+          const x = rng.range(12, this.world.width - 13);
+          const y = rng.range(12, this.world.height - 13);
+          if (this.world.separated(x, y, anchor.x, anchor.y)) continue;
+          if (!this.hasBuildableRoom(x, y, 8)) continue;
+          home = { x, y };
+        }
+      }
+      if (!home) home = this.findWalkableNear(anchor.x, anchor.y);
       taken.push(home);
 
       const p = PERSONALITIES[setup.personalityId] ?? PERSONALITIES[PERSONALITY_LIST[i % PERSONALITY_LIST.length]];
@@ -709,6 +724,45 @@ export class Simulation {
       if (Math.hypot(engine.x - unit.x, engine.y - unit.y) <= 2.5) best = cover;
     }
     return best;
+  }
+
+  /** Sets a tunneller digging under a wall tile. */
+  startTunnel(unit: Unit, wallIdx: number): void {
+    if (this.world.walls[wallIdx] === WallKind.None) return;
+    const tunnel: Tunnel = {
+      id: this.nextTunnelId++,
+      faction: unit.faction,
+      targetIdx: wallIdx,
+      ticksLeft: TUNNEL_DIG_SECONDS * TICKS_PER_SECOND,
+      diggerId: unit.id,
+    };
+    this.tunnels.set(tunnel.id, tunnel);
+    unit.siegeWorkTicks = tunnel.ticksLeft;
+    const spot = this.findWalkableNear(wallIdx % this.world.width, (wallIdx / this.world.width) | 0);
+    unit.order = { kind: 'move', tx: spot.x, ty: spot.y, attackMove: false };
+    unit.path = null;
+  }
+
+  /** Sends a ladderman to the foot of a wall to set his ladder. */
+  sendLadderman(unit: Unit, wallIdx: number): void {
+    const spot = this.findWalkableNear(wallIdx % this.world.width, (wallIdx / this.world.width) | 0);
+    unit.order = { kind: 'move', tx: spot.x, ty: spot.y, attackMove: false };
+    unit.path = null;
+    unit.siegeWorkTicks = LADDER_PLACE_SECONDS * TICKS_PER_SECOND;
+  }
+
+  /**
+   * True when this soldier could actually walk into the enemy's town:
+   * a breach, an open gate, or a ladder he can climb.
+   */
+  wayInIsOpen(tx: number, ty: number, unit: Unit): boolean {
+    const target = this.findWalkableNear(tx, ty);
+    return (
+      findPath(this.world, Math.round(unit.x), Math.round(unit.y), target.x, target.y, {
+        hostile: unit.faction !== 0,
+        garrison: true,
+      }) !== null
+    );
   }
 
   enginesByIds(ids: readonly number[]): SiegeEngine[] {
@@ -1589,6 +1643,8 @@ export class Simulation {
         this.world.terrain[i] = command.terrain;
         if (command.terrain !== Terrain.Forest) this.world.trees[i] = 0;
         this.world.markChanged(i);
+        // Terrain edits can join or split regions, so relabel.
+        this.world.computeTerrainComponents();
         break;
       }
       case 'debugAdjustFertility': {

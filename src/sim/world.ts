@@ -49,6 +49,16 @@ export class World {
   gateState: Uint8Array;
   /** Ladder or siege tower set here, joining ground to wall top. */
   wallAccess: Uint8Array;
+  /**
+   * Connected component of the raw terrain, ignoring anything built.
+   * Two tiles in different components can never be walked between, so
+   * a path search across them is doomed and can be refused instantly.
+   * Buildings and walls only ever subdivide a component further, so a
+   * shared component is a hint, not a promise.
+   */
+  terrainComponent: Int32Array;
+  /** False until the labelling has been computed for this terrain. */
+  private componentsValid = false;
 
   /**
    * Tiles whose appearance changed this frame, for the renderer to
@@ -78,6 +88,60 @@ export class World {
     this.traps = new Uint8Array(n);
     this.gateState = new Uint8Array(n);
     this.wallAccess = new Uint8Array(n);
+    this.terrainComponent = new Int32Array(n).fill(-1);
+  }
+
+  /**
+   * Labels each walkable region of terrain. Called once after map
+   * generation; the labelling never needs updating because building on
+   * a tile can only split a region, never join two.
+   */
+  computeTerrainComponents(): void {
+    const n = this.width * this.height;
+    this.componentsValid = true;
+    this.terrainComponent.fill(-1);
+    let next = 0;
+    const queue: number[] = [];
+    for (let start = 0; start < n; start++) {
+      if (this.terrainComponent[start] !== -1) continue;
+      if (!TERRAIN_DATA[this.terrain[start] as Terrain].walkable) continue;
+      const id = next++;
+      this.terrainComponent[start] = id;
+      queue.length = 0;
+      queue.push(start);
+      let head = 0;
+      while (head < queue.length) {
+        const i = queue[head++];
+        const x = i % this.width;
+        const y = (i / this.width) | 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= this.width || ny >= this.height) continue;
+            const j = ny * this.width + nx;
+            if (this.terrainComponent[j] !== -1) continue;
+            if (!TERRAIN_DATA[this.terrain[j] as Terrain].walkable) continue;
+            this.terrainComponent[j] = id;
+            queue.push(j);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * True when a walk between these tiles is outright impossible. Only
+   * ever used to skip a doomed search, so when the labelling has not
+   * been computed it answers no and the search proceeds as before.
+   */
+  separated(ax: number, ay: number, bx: number, by: number): boolean {
+    if (!this.componentsValid) return false;
+    if (!this.inBounds(ax, ay) || !this.inBounds(bx, by)) return true;
+    const a = this.terrainComponent[this.idx(ax, ay)];
+    const b = this.terrainComponent[this.idx(bx, by)];
+    return a === -1 || b === -1 || a !== b;
   }
 
   idx(x: number, y: number): number {

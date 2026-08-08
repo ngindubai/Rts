@@ -75,6 +75,7 @@ export function makeArena(seed: string): Simulation {
     sim.world.deposit[i] = 0;
     sim.world.trees[i] = 0;
   }
+  sim.world.computeTerrainComponents();
   return sim;
 }
 

@@ -838,9 +838,31 @@ function launchSiege(sim: Simulation, lord: Lord): void {
     }
   }
 
+  // Somebody has to make the hole. Engines are the proper answer, but
+  // a lord without a siege train sends tunnellers and laddermen, which
+  // any lord can afford. Without this a walled rival is simply immune
+  // and the war never ends.
+  ensureBreachingMeans(sim, lord, wallIdx);
+
+  const enemyLord = enemyLordUnit(sim, target.faction);
   for (const unit of going) {
     if (unit.order.kind === 'attack' || unit.order.kind === 'attackBuilding') continue;
     unit.stance = 'aggressive';
+    const def = UNITS[unit.type];
+    if (def.tunnels && wallIdx !== -1 && unit.siegeWorkTicks === 0) {
+      sim.startTunnel(unit, wallIdx);
+      continue;
+    }
+    if (def.placesLadder && wallIdx !== -1 && unit.siegeWorkTicks === 0) {
+      sim.sendLadderman(unit, wallIdx);
+      continue;
+    }
+    // Cut the head off: the enemy Lord ends the war, nothing else does.
+    if (enemyLord && sim.wayInIsOpen(target.x, target.y, unit)) {
+      unit.order = { kind: 'attack', targetId: enemyLord.id };
+      unit.path = null;
+      continue;
+    }
     const spot = sim.findWalkableNear(target.x, target.y);
     unit.order = { kind: 'move', tx: spot.x, ty: spot.y, attackMove: true };
     unit.path = null;
@@ -852,6 +874,47 @@ function launchSiege(sim: Simulation, lord: Lord): void {
     lord.targetFaction = target.faction;
     lord.ticksToAttack = Math.round(p.attackIntervalSeconds * behaviour.attackInterval * TICKS_PER_SECOND);
     speak(sim, lord, p.taunts.attacking);
+  }
+}
+
+/** The enemy's Lord unit, the only thing that actually ends a war. */
+function enemyLordUnit(sim: Simulation, faction: number): Unit | null {
+  for (const unit of sim.units.values()) {
+    if (unit.faction === faction && unit.type === UnitType.Lord) return unit;
+  }
+  return null;
+}
+
+/**
+ * Buys whatever this lord needs to get through a wall. Engines if it
+ * has a workshop and the coin, otherwise the cheap answers: a
+ * tunneller to bring a stretch down, laddermen to go over the top.
+ */
+function ensureBreachingMeans(sim: Simulation, lord: Lord, wallIdx: number): void {
+  if (wallIdx === -1) return;
+  const p = personality(lord);
+  if (p.siegeBias > 0.4 && hasBuilding(sim, lord, BuildingType.SiegeWorkshop)) {
+    maybeBuildEngine(sim, lord);
+  }
+  let engines = 0;
+  for (const e of sim.siegeEngines.values()) {
+    if (e.faction === lord.faction && ENGINES[e.type].damage > 0) engines++;
+  }
+  let breachers = 0;
+  for (const unit of sim.units.values()) {
+    if (unit.faction !== lord.faction) continue;
+    if (UNITS[unit.type].tunnels || UNITS[unit.type].placesLadder) breachers++;
+  }
+  const wanted = engines > 0 ? 1 : 3;
+  while (breachers < wanted) {
+    const type = breachers % 2 === 0 ? UnitType.Tunneller : UnitType.Ladderman;
+    const def = UNITS[type];
+    if (lord.gold < def.cost) return;
+    lord.gold -= def.cost;
+    const spot = sim.findWalkableNear(lord.hx + 2, lord.hy + 3);
+    const unit = sim.spawnUnit(type, lord.faction, spot.x, spot.y, false, null);
+    unit.stance = 'defensive';
+    breachers++;
   }
 }
 

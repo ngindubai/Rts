@@ -125,6 +125,9 @@ export function findPath(world: World, sx: number, sy: number, tx: number, ty: n
   const o: NormalisedOptions = { hostile: opts?.hostile ?? false, garrison: opts?.garrison ?? false };
   if (!walkable(world, tx, ty, o)) return null;
   if (sx === tx && sy === ty) return [];
+  // Refuse a search across a mountain or a river outright rather than
+  // spending the whole expansion budget proving it cannot be done.
+  if (world.separated(sx, sy, tx, ty)) return null;
   const w = world.width;
   const startIdx = sy * w + sx;
   const targetIdx = ty * w + tx;
