@@ -14,14 +14,24 @@
       <span id="tb-goods"></span>
       <span id="tb-food"></span>
       <span id="tb-families"></span>
+      <span id="tb-approval" title="Click for the approval breakdown"></span>
+      <span id="tb-settlement" title="Click for the development tree"></span>
+      <select id="tb-rations" title="Rations">
+        <option value="0">No rations</option>
+        <option value="1">Half rations</option>
+        <option value="2" selected>Normal rations</option>
+        <option value="3">Double rations</option>
+      </select>
       <span id="tb-calendar"></span>
       <button id="tb-crunch"></button>
       <span id="tb-speed"></span>
       <span id="tb-overlay"></span>
-      <span id="tb-help">Arrows pan, wheel zoom, Space pause, 1 2 3 speed, O overlays, Esc cancel</span>
+      <span id="tb-help">Arrows pan, wheel zoom, Space pause, 1 2 3 speed, O fertility, C coverage, Esc cancel</span>
     </div>
     <div id="buildmenu"></div>
     <div id="selection"></div>
+    <div id="approval-panel" class="overlay-panel"></div>
+    <div id="dev-panel" class="overlay-panel"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

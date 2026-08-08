@@ -32,10 +32,16 @@ export function updateBackyards(sim: Simulation): void {
     const data = BACKYARD_DATA[plot.extension];
     plot.extensionTicks = data.periodSeconds * TICKS_PER_SECOND;
     const good = EXTENSION_GOOD[plot.extension];
+    let qty: number = data.qty;
+    if (plot.extension === 'orchard' && sim.hasDev('orchardry')) qty = Math.ceil(qty * 1.5);
     for (const b of sim.buildings.values()) {
       if (b.built && b.type === BuildingType.Granary) {
-        stockAdd(b.stock, good, data.qty);
-        sim.recordProduction(good, data.qty);
+        stockAdd(b.stock, good, qty);
+        sim.recordProduction(good, qty);
+        if (plot.extension === 'garden' && sim.hasDev('beeKeeping')) {
+          stockAdd(b.stock, Good.Honey, 1);
+          sim.recordProduction(Good.Honey, 1);
+        }
         break;
       }
     }

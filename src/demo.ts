@@ -40,6 +40,14 @@ export function startDemo(sim: Simulation): () => void {
   if (granarySpot) sim.issue({ type: 'placeBuilding', building: BuildingType.Granary, ...granarySpot }, 12);
   const postSpot = findPlacementNear(sim, BuildingType.HitchingPost, { x: baseX - 4, y: baseY - 4 });
   if (postSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.HitchingPost, ...postSpot }, 14);
+
+  // Town services: market, well, splitting block for firewood.
+  const marketSpot = findPlacementNear(sim, BuildingType.MarketSquare, { x: baseX - 4, y: baseY + 8 });
+  if (marketSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.MarketSquare, ...marketSpot }, 18);
+  const wellSpot = findPlacementNear(sim, BuildingType.Well, { x: baseX - 4, y: baseY + 6 });
+  if (wellSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.Well, ...wellSpot }, 20);
+  const splitSpot = findPlacementNear(sim, BuildingType.SplittingBlock, { x: baseX + 8, y: baseY - 4 });
+  if (splitSpot) sim.issue({ type: 'placeBuilding', building: BuildingType.SplittingBlock, ...splitSpot }, 22);
   // Staff production buildings as they finish; ids come from observed
   // state so the script survives placement rejections. Fields are
   // placed once the village footprint has settled, so their ground is

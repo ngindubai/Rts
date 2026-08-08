@@ -39,6 +39,8 @@ export class SelectionPanel {
       const p = this.input.selectedPlot();
       if (p && action.startsWith('ext:')) {
         this.sim.issue({ type: 'setPlotExtension', plotId: p.id, extension: action.slice(4) as BackyardExtension });
+      } else if (p && action === 'upgrade') {
+        this.sim.issue({ type: 'upgradePlot', plotId: p.id });
       }
     });
     this.root.addEventListener('change', (e) => {
@@ -142,10 +144,26 @@ export class SelectionPanel {
 
   private plotHtml(p: NonNullable<ReturnType<InputController['selectedPlot']>>): string {
     const house = this.sim.buildings.get(p.houseId);
+    const levelNames = ['', 'Timber shack', 'Framed house', 'Fine townhouse'];
     let html = `<h3>Burgage plot</h3>`;
-    html += `<p>${house?.built ? `Level ${p.level} home` : 'Home under construction'}${
+    html += `<p>${house?.built ? `${levelNames[p.level]} (level ${p.level})` : 'Home under construction'}${
       p.householdId !== null ? `, family ${p.householdId}` : ', unclaimed'
     }</p>`;
+    if (p.upgradeTicksLeft > 0) html += `<p>Upgrading...</p>`;
+    const household = p.householdId !== null ? this.sim.households.get(p.householdId) : null;
+    if (household && household.plotId === p.id) {
+      html += `<p class="hint">Approval ${household.approval.toFixed(0)}. Eats ${household.variety} food type${
+        household.variety === 1 ? '' : 's'
+      }; fuel ${household.fuel > 0 ? 'laid in' : 'none'}${household.coldDays > 1 ? ', COLD' : ''}.</p>`;
+    }
+    if (house?.built && p.level < 3 && p.upgradeTicksLeft === 0) {
+      const check = this.sim.canUpgradePlot(p.id);
+      if (check.ok) {
+        html += `<button data-action="upgrade">Upgrade to level ${p.level + 1}</button>`;
+      } else {
+        html += `<p class="hint">To upgrade: ${check.reasons.join('; ')}</p>`;
+      }
+    }
     if (p.extension === null) {
       if (house?.built) {
         html += `<p class="hint">Backyard:</p>`;

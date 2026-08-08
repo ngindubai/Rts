@@ -24,6 +24,18 @@ export enum Good {
   Berries = 21,
   Fish = 22,
   Wool = 23,
+  Firewood = 24,
+  Charcoal = 25,
+  Planks = 26,
+  Cloth = 27,
+  Linen = 28,
+  Clothes = 29,
+  Shoes = 30,
+  Hides = 31,
+  Leather = 32,
+  Malt = 33,
+  Ale = 34,
+  Honey = 35,
 }
 
 export interface GoodDef {
@@ -59,7 +71,22 @@ export const GOODS: Record<Good, GoodDef> = {
   [Good.Berries]: { name: 'Berries', colour: 0xa04a70, isFood: true },
   [Good.Fish]: { name: 'Fish', colour: 0x7898b0, isFood: true },
   [Good.Wool]: { name: 'Wool', colour: 0xe8e0d0, isFood: false },
+  [Good.Firewood]: { name: 'Firewood', colour: 0x8a6a45, isFood: false },
+  [Good.Charcoal]: { name: 'Charcoal', colour: 0x3a3632, isFood: false },
+  [Good.Planks]: { name: 'Planks', colour: 0xc0985f, isFood: false },
+  [Good.Cloth]: { name: 'Cloth', colour: 0xb05548, isFood: false },
+  [Good.Linen]: { name: 'Linen', colour: 0xd8d0b8, isFood: false },
+  [Good.Clothes]: { name: 'Clothes', colour: 0x7a5898, isFood: false },
+  [Good.Shoes]: { name: 'Shoes', colour: 0x6a4a35, isFood: false },
+  [Good.Hides]: { name: 'Hides', colour: 0xa88a68, isFood: false },
+  [Good.Leather]: { name: 'Leather', colour: 0x8a5f3a, isFood: false },
+  [Good.Malt]: { name: 'Malt', colour: 0xc8a860, isFood: false },
+  [Good.Ale]: { name: 'Ale', colour: 0xb87828, isFood: false },
+  [Good.Honey]: { name: 'Honey', colour: 0xe8b838, isFood: true },
 };
+
+/** Goods households burn for warmth; charcoal burns hotter and lasts longer. */
+export const FUEL_GOODS: Good[] = [Good.Firewood, Good.Charcoal];
 
 export const GOOD_LIST: Good[] = Object.keys(GOODS).map((k) => Number(k) as Good);
 

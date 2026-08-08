@@ -65,6 +65,23 @@ export interface Household {
   plotId: number | null;
   /** Building this family staffs, or null for general labour. */
   workplaceId: number | null;
+  /** Needs state, advanced by the households system. */
+  foodDebt: number;
+  fuel: number;
+  fuelDebt: number;
+  coldDays: number;
+  clothesWear: number;
+  shoesWear: number;
+  /** Sampled status used by approval and the UI. */
+  variety: number;
+  hasMarket: boolean;
+  hasWater: boolean;
+  hasAle: boolean;
+  /** 0 none, 1 chapel, 2 church. */
+  faithLevel: number;
+  hasClothes: boolean;
+  hasShoes: boolean;
+  approval: number;
 }
 
 export interface Building {
@@ -95,6 +112,10 @@ export interface Building {
   workerHouseholdId: number | null;
   /** Owning plot for houses. */
   plotId: number | null;
+  /** Production cycles completed (deep mining spares alternate cycles). */
+  cycleCount: number;
+  /** Fractional service consumption (tavern ale, and similar). */
+  serviceDebt: number;
 }
 
 export interface Plot {
@@ -109,6 +130,8 @@ export interface Plot {
   extension: BackyardExtension | null;
   /** Ticks until the backyard next produces. */
   extensionTicks: number;
+  /** Ticks of upgrade work remaining; 0 when not upgrading. */
+  upgradeTicksLeft: number;
 }
 
 export type FieldPhase = 'fallow' | 'ploughing' | 'sowing' | 'growing' | 'ripe' | 'stubble';

@@ -6,9 +6,11 @@ import { DEFAULT_TEMPLATE, MAP_TEMPLATES } from './data/mapTemplates';
 import { Camera } from './render/camera';
 import { OVERLAY_MODES, TerrainRenderer } from './render/terrainRenderer';
 import { EntityRenderer } from './render/entityRenderer';
+import { CoverageRenderer, COVERAGE_MODES } from './render/coverageRenderer';
 import { TopBar } from './ui/topbar';
 import { BuildMenu } from './ui/buildMenu';
 import { SelectionPanel } from './ui/selectionPanel';
+import { Panels } from './ui/panels';
 import { InputController } from './ui/inputController';
 import { tileToScreen } from './render/iso';
 import { startDemo } from './demo';
@@ -43,6 +45,9 @@ async function boot(): Promise<void> {
   const entities = new EntityRenderer(sim);
   worldLayer.addChild(entities.container);
 
+  const coverage = new CoverageRenderer(sim);
+  worldLayer.addChild(coverage.graphics);
+
   const camera = new Camera(worldLayer, app.canvas);
   const startScreen = tileToScreen(sim.startX, sim.startY);
   camera.centreOn(startScreen.x, startScreen.y);
@@ -50,7 +55,12 @@ async function boot(): Promise<void> {
   const input = new InputController(sim, camera, app.canvas);
   worldLayer.addChild(input.preview);
 
-  const topBar = new TopBar(sim);
+  const panels = new Panels(sim);
+  const topBar = new TopBar(
+    sim,
+    () => panels.toggleApproval(),
+    () => panels.toggleDev(),
+  );
   new BuildMenu(input);
   const selectionPanel = new SelectionPanel(sim, input);
 
@@ -75,6 +85,9 @@ async function boot(): Promise<void> {
     } else if (e.key === 'o' || e.key === 'O') {
       const next = (OVERLAY_MODES.indexOf(terrain.overlay) + 1) % OVERLAY_MODES.length;
       terrain.overlay = OVERLAY_MODES[next];
+    } else if (e.key === 'c' || e.key === 'C') {
+      const next = (COVERAGE_MODES.indexOf(coverage.mode) + 1) % COVERAGE_MODES.length;
+      coverage.mode = COVERAGE_MODES[next];
     }
   });
 
@@ -103,10 +116,12 @@ async function boot(): Promise<void> {
 
     const alpha = speed === 0 ? 1 : Math.min(1, accumulator / TICK_MS);
     entities.update(alpha);
+    coverage.update();
     input.updatePreview();
 
     topBar.update(sim, sim.calendar, GAME_SPEEDS[speedIndex], terrain.overlay);
     selectionPanel.update();
+    panels.update();
   });
 }
 

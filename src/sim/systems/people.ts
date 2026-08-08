@@ -234,15 +234,27 @@ function updateHaul(sim: Simulation, person: Person, seasonMult: number): void {
         return;
       }
       stockAdd(source, task.good, -1);
+      let taken = 1;
       if (fromField) {
         fromField.reservedOut = Math.max(0, fromField.reservedOut - 1);
       } else if (BUILDING_DATA[from!.type].kind === 'storage') {
         stockAdd(from!.reservedStock, task.good, -1);
+        // Market porters grab an opportunistic second unit for stalls.
+        const to = sim.buildings.get(task.toId);
+        if (
+          to &&
+          BUILDING_DATA[to.type].kind === 'service' &&
+          sim.hasDev('marketPorters') &&
+          stockGet(from!.stock, task.good) - stockGet(from!.reservedStock, task.good) > 0
+        ) {
+          stockAdd(from!.stock, task.good, -1);
+          taken = 2;
+        }
       } else {
         from!.reservedOut = Math.max(0, from!.reservedOut - 1);
       }
       person.carrying = task.good;
-      person.carryQty = 1;
+      person.carryQty = taken;
       task.stage = 'toDeliver';
       person.path = null;
     }
@@ -276,13 +288,13 @@ function updateHaul(sim: Simulation, person: Person, seasonMult: number): void {
       return;
     }
     if (!to.built) {
-      stockAdd(to.delivered, task.good, 1);
+      stockAdd(to.delivered, task.good, person.carryQty);
       stockAdd(to.inbound, task.good, -1);
     } else if (BUILDING_DATA[to.type].kind === 'storage') {
-      stockAdd(to.stock, task.good, 1);
+      stockAdd(to.stock, task.good, person.carryQty);
     } else {
-      // Supplying a processing building's larder.
-      stockAdd(to.inputStock, task.good, 1);
+      // Supplying a processing or service building's larder.
+      stockAdd(to.inputStock, task.good, person.carryQty);
       stockAdd(to.inputInbound, task.good, -1);
     }
     person.carrying = null;
@@ -585,10 +597,16 @@ function updateProcess(sim: Simulation, person: Person, seasonMult: number): voi
   task.workTicks--;
   if (task.workTicks > 0) return;
   const recipe = recipes[task.recipeIdx];
+  building.cycleCount++;
   for (const key in recipe.outputs) {
     const good = Number(key) as Good;
-    stockAdd(building.stock, good, stockGet(recipe.outputs, good));
-    sim.recordProduction(good, stockGet(recipe.outputs, good));
+    let qty = stockGet(recipe.outputs, good);
+    // Industry developments squeeze more from each cycle.
+    if (good === Good.Charcoal && sim.hasDev('efficientKilns')) qty += 1;
+    if (good === Good.Planks && sim.hasDev('sawmilling')) qty += 1;
+    if (good === Good.Leather && sim.hasDev('masterTanners')) qty += 1;
+    stockAdd(building.stock, good, qty);
+    sim.recordProduction(good, qty);
   }
   task.recipeIdx = -1;
 }
@@ -687,10 +705,13 @@ function updateExtract(sim: Simulation, person: Person, seasonMult: number): voi
       sim.resetToIdle(person);
       return;
     }
-    sim.world.depositAmount[tile]--;
-    if (sim.world.depositAmount[tile] === 0) {
-      sim.world.deposit[tile] = Deposit.None;
-      sim.world.markChanged(tile);
+    // Deep mining spares the seam on alternate cycles.
+    if (!(sim.hasDev('deepMining') && building.cycleCount % 2 === 1)) {
+      sim.world.depositAmount[tile]--;
+      if (sim.world.depositAmount[tile] === 0) {
+        sim.world.deposit[tile] = Deposit.None;
+        sim.world.markChanged(tile);
+      }
     }
   } else if (building.type === BuildingType.PitchRig) {
     if (sim.adjacentMarsh(building.x, building.y, building.w, building.h) === -1) {
@@ -698,7 +719,12 @@ function updateExtract(sim: Simulation, person: Person, seasonMult: number): voi
       return;
     }
   }
+  building.cycleCount++;
   stockAdd(building.stock, def.produces!, 1);
   sim.recordProduction(def.produces!, 1);
+  if (def.secondaryProduce && building.cycleCount % def.secondaryProduce.everyCycles === 0) {
+    stockAdd(building.stock, def.secondaryProduce.good, 1);
+    sim.recordProduction(def.secondaryProduce.good, 1);
+  }
   task.workTicks = (def.cycleSeconds ?? 15) * TICKS_PER_SECOND;
 }

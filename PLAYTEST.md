@@ -49,3 +49,19 @@ Noted for later, not fixed now:
 - Field work shows no walking between tiles; workers stand at one spot while progress fills. Acceptable at placeholder art level; revisit in the M9 life pass.
 - With no consequence for hunger yet, an empty granary reads as a broken system rather than a crisis. M3's approval wiring fixes the read.
 - The lone starting stockpile means early cobbling and every haul cross the map centre; a second stockpile placement is a natural early player move worth teaching in the tutorial.
+
+## M3
+
+Playtested via the demo (market, well and splitting block added) and the needs suite (coverage and approval, winter cold deaths, cloth and ale chains, upgrades granted and refused, settlement levels, dev unlocks, emigration).
+
+Findings, worst first:
+
+1. **The emigration system emptied young villages.** With all starting families homeless and unfed, approval opened in the twenties and families left before any economy could form; even the test suite's farms lost their workers. Fixed with a first-season grace period and a three-family floor, logged as a deliberate design decision.
+2. **The build menu overflowed the screen.** Twenty-five buttons in one row ran off both edges at 1600px. Fixed with a wrapping, centred menu; proper category tabs are queued for the M5 construction UX pass.
+3. **The top bar wrapped badly once approval, settlement and rations joined it.** Fixed with flexible wrapping and tighter spacing.
+
+Noted for later, not fixed now:
+
+- Approval opens harsh (high twenties) before any services exist, which reads as failure. The tutorial should frame the first-year climb; consider a small "new settlement hope" bonus that decays over year one.
+- Market larder targets are static; a bigger town will want targets scaling with population.
+- Coverage discs draw over buildings; acceptable, but the art pass should draw them under entities.

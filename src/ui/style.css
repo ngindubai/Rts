@@ -27,15 +27,16 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: 34px;
+  min-height: 34px;
   display: flex;
   align-items: center;
-  gap: 22px;
-  padding: 0 14px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 4px 14px;
   background: linear-gradient(#3a3128, #2a241d);
   border-bottom: 2px solid #57493a;
   color: #e8dcc4;
-  font-size: 14px;
+  font-size: 13px;
   user-select: none;
   z-index: 10;
 }
@@ -106,14 +107,121 @@ body {
   font-size: 12px;
 }
 
+#tb-approval,
+#tb-settlement {
+  color: #d8ccb0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#tb-approval:hover,
+#tb-settlement:hover {
+  color: #f2e3bd;
+}
+
+#tb-approval.low {
+  color: #e0a050;
+  font-weight: bold;
+}
+
+#tb-rations {
+  font-family: inherit;
+  font-size: 12px;
+  color: #e8dcc4;
+  background: #4a3f31;
+  border: 1px solid #6a5a45;
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+
+.overlay-panel {
+  position: fixed;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 340px;
+  max-width: 640px;
+  padding: 14px 18px;
+  background: linear-gradient(#3a3128, #2a241d);
+  border: 2px solid #57493a;
+  border-radius: 6px;
+  color: #e8dcc4;
+  font-size: 13px;
+  display: none;
+  z-index: 20;
+}
+
+.overlay-panel h3 {
+  color: #f2e3bd;
+  margin-bottom: 8px;
+}
+
+.overlay-panel table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.overlay-panel td {
+  padding: 3px 8px 3px 0;
+  border-bottom: 1px solid #453a2d;
+}
+
+.overlay-panel .hint {
+  color: #a99c82;
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.dev-columns {
+  display: flex;
+  gap: 14px;
+}
+
+.dev-branch {
+  flex: 1;
+}
+
+.dev-branch h4 {
+  color: #d8ccb0;
+  margin-bottom: 6px;
+}
+
+.dev-branch button {
+  display: block;
+  width: 100%;
+  margin-bottom: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  color: #e8dcc4;
+  background: #4a3f31;
+  border: 1px solid #6a5a45;
+  border-radius: 4px;
+  padding: 5px 6px;
+  cursor: pointer;
+}
+
+.dev-branch button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.dev-branch button.unlocked {
+  background: #4a5a38;
+  border-color: #7a9a5a;
+  opacity: 1;
+}
+
 #buildmenu {
   position: fixed;
   bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 6px;
   padding: 8px 10px;
+  max-width: min(72vw, 980px);
   background: linear-gradient(#3a3128, #2a241d);
   border: 2px solid #57493a;
   border-radius: 6px;

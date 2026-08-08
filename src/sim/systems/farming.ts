@@ -216,7 +216,7 @@ function updateOxen(sim: Simulation): void {
         }
         // An ox ploughs several times faster than a hand worker, and a
         // worker on the same field stacks on top.
-        workField(sim, field, OX_PLOUGH_MULT);
+        workField(sim, field, OX_PLOUGH_MULT * (sim.hasDev('heavyPlough') ? 1.5 : 1));
         break;
       }
       case 'returning': {

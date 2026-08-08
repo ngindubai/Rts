@@ -160,31 +160,40 @@ function findBestJob(sim: Simulation, person: Person): JobOption | null {
       }
       continue;
     }
-    // Supplying processing larders (mill grain, bakery flour, pig feed).
+    // Supplying processing larders (mill grain, bakery flour, pig feed)
+    // and service larders (market stalls, tavern ale).
+    const wants: Array<[Good, number]> = [];
     const recipes = def.recipes ?? [];
     if (recipes.length > 0 && b.workerHouseholdId !== null) {
       for (const recipe of recipes) {
         for (const key in recipe.inputs) {
           const good = Number(key) as Good;
-          const want = stockGet(recipe.inputs, good) * PROCESSOR_INPUT_CYCLES;
-          const have = stockGet(b.inputStock, good) + stockGet(b.inputInbound, good);
-          if (have >= want) continue;
-          const source = nearestSource(sim, good, b.x, b.y);
-          if (!source) continue;
-          consider({
-            priority: 4,
-            distance:
-              Math.abs(px - source.x) + Math.abs(py - source.y) + Math.abs(source.x - b.x) + Math.abs(source.y - b.y),
-            start: (p) => {
-              stockAdd(b.inputInbound, good, 1);
-              stockAdd(source.reservedStock, good, 1);
-              p.task = { kind: 'haul', fromId: source.id, toId: b.id, good, stage: 'toPickup' };
-              p.path = null;
-              p.pathIdx = 0;
-            },
-          });
+          wants.push([good, stockGet(recipe.inputs, good) * PROCESSOR_INPUT_CYCLES]);
         }
       }
+    }
+    if (def.larder) {
+      for (const key in def.larder) {
+        const good = Number(key) as Good;
+        wants.push([good, stockGet(def.larder, good)]);
+      }
+    }
+    for (const [good, want] of wants) {
+      const have = stockGet(b.inputStock, good) + stockGet(b.inputInbound, good);
+      if (have >= want) continue;
+      const source = nearestSource(sim, good, b.x, b.y);
+      if (!source) continue;
+      consider({
+        priority: 4,
+        distance: Math.abs(px - source.x) + Math.abs(py - source.y) + Math.abs(source.x - b.x) + Math.abs(source.y - b.y),
+        start: (p) => {
+          stockAdd(b.inputInbound, good, 1);
+          stockAdd(source.reservedStock, good, 1);
+          p.task = { kind: 'haul', fromId: source.id, toId: b.id, good, stage: 'toPickup' };
+          p.path = null;
+          p.pathIdx = 0;
+        },
+      });
     }
     // Clearing production buffers.
     if (def.kind === 'production' || def.kind === 'processing' || def.kind === 'farm') {

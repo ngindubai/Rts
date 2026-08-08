@@ -2,6 +2,7 @@ import { CalendarState, Season, SEASON_NAMES } from '../sim/calendar';
 import { OverlayMode } from '../render/terrainRenderer';
 import { Simulation } from '../sim/simulation';
 import { Good, GOODS } from '../data/goodsData';
+import { SETTLEMENT_LEVELS } from '../data/developmentData';
 
 const SHOWN_GOODS: Good[] = [Good.Timber, Good.Stone, Good.IronOre, Good.Gold, Good.Pitch];
 
@@ -14,12 +15,28 @@ export class TopBar {
   private familiesEl = document.getElementById('tb-families')!;
   private foodEl = document.getElementById('tb-food')!;
   private crunchBtn = document.getElementById('tb-crunch') as HTMLButtonElement;
+  private approvalEl = document.getElementById('tb-approval')!;
+  private settlementEl = document.getElementById('tb-settlement')!;
+  private rationsEl = document.getElementById('tb-rations') as HTMLSelectElement;
   private lastGoodsText = '';
+  private approvalTrendSample = 50;
 
-  constructor(sim: Simulation) {
+  constructor(
+    sim: Simulation,
+    onApprovalClick?: () => void,
+    onSettlementClick?: () => void,
+  ) {
     this.crunchBtn.addEventListener('click', () => {
       sim.issue({ type: 'setHarvestCrunch', on: !sim.harvestCrunch });
     });
+    this.approvalEl.addEventListener('click', () => onApprovalClick?.());
+    this.settlementEl.addEventListener('click', () => onSettlementClick?.());
+    this.rationsEl.addEventListener('change', () => {
+      sim.issue({ type: 'setRations', level: Number(this.rationsEl.value) });
+    });
+    window.setInterval(() => {
+      this.approvalTrendSample = sim.settlementApproval;
+    }, 20000);
   }
 
   update(sim: Simulation, calendar: CalendarState, speed: number, overlay: OverlayMode): void {
@@ -59,5 +76,15 @@ export class TopBar {
     this.crunchBtn.style.display = autumn || sim.harvestCrunch ? 'inline-block' : 'none';
     this.crunchBtn.classList.toggle('active', sim.harvestCrunch);
     this.crunchBtn.textContent = sim.harvestCrunch ? 'Harvest crunch: on' : 'All hands to the harvest';
+
+    const approval = sim.settlementApproval;
+    const trend = approval > this.approvalTrendSample + 0.5 ? ' ^' : approval < this.approvalTrendSample - 0.5 ? ' v' : '';
+    this.approvalEl.textContent = `Approval ${approval.toFixed(0)}${trend}`;
+    this.approvalEl.classList.toggle('low', approval < 50);
+
+    const level = SETTLEMENT_LEVELS[sim.settlementLevelIdx];
+    this.settlementEl.textContent = `${level.name}${sim.devPoints > 0 ? ` (${sim.devPoints} pts)` : ''}`;
+
+    if (Number(this.rationsEl.value) !== sim.rations) this.rationsEl.value = String(sim.rations);
   }
 }

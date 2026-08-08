@@ -24,11 +24,13 @@ import {
   START_HOUSEHOLDS,
   WOODCUTTER_RANGE,
 } from '../data/economyData';
-import { TICKS_PER_DAY, TICKS_PER_SECOND } from '../data/config';
+import { TICKS_PER_SECOND } from '../data/config';
 import { updatePeople } from './systems/people';
 import { assignJobs, ensureProductionWorkers } from './systems/jobs';
 import { updateFarming } from './systems/farming';
 import { updateBackyards } from './systems/backyards';
+import { updateHouseholds } from './systems/households';
+import { DEV_NODES, PLOT_UPGRADES, SETTLEMENT_LEVELS } from '../data/developmentData';
 
 export interface SimConfig {
   seed: number | string;
@@ -66,14 +68,26 @@ export class Simulation {
   /** Cumulative production per good, for stats screens and tests. */
   producedTotals: StockTable = {};
 
+  /** Rations slider index: none, half, normal, double. */
+  rations = 2;
+  /** Decaying settlement grief from deaths. */
+  grief = 0;
+  /** Mean household approval, updated by the sampling pass. */
+  settlementApproval = 50;
+  /** Development tree state. */
+  devPoints = 0;
+  devUnlocked: string[] = [];
+  settlementLevelIdx = 0;
+  /** Growth countdowns driven by approval. */
+  arrivalTicksLeft = IMMIGRATION_INTERVAL_SECONDS * TICKS_PER_SECOND;
+  emigrationTicksLeft = IMMIGRATION_INTERVAL_SECONDS * TICKS_PER_SECOND;
+
   private nextPersonId = 1;
   private nextHouseholdId = 1;
   private nextBuildingId = 1;
   private nextPlotId = 1;
   private nextFieldId = 1;
   private nextOxId = 1;
-  private immigrationTicks = IMMIGRATION_INTERVAL_SECONDS * TICKS_PER_SECOND;
-  private foodDebt = 0;
 
   private pending: StampedCommand[] = [];
   private log: StampedCommand[] = [];
@@ -110,13 +124,16 @@ export class Simulation {
     while (this.pending.length > 0 && this.pending[0].tick <= this.tick) {
       this.execute(this.pending.shift()!.command);
     }
-    this.updateImmigration();
     updateFarming(this);
     updateBackyards(this);
     ensureProductionWorkers(this);
     if (this.tick % JOB_SCAN_INTERVAL === 0) assignJobs(this);
     updatePeople(this);
-    this.consumeFood();
+    updateHouseholds(this);
+  }
+
+  hasDev(nodeId: string): boolean {
+    return this.devUnlocked.includes(nodeId);
   }
 
   run(ticks: number): void {
@@ -165,7 +182,26 @@ export class Simulation {
   }
 
   private spawnHousehold(size: number, nearX: number, nearY: number): Household {
-    const household: Household = { id: this.nextHouseholdId++, memberIds: [], plotId: null, workplaceId: null };
+    const household: Household = {
+      id: this.nextHouseholdId++,
+      memberIds: [],
+      plotId: null,
+      workplaceId: null,
+      foodDebt: 0,
+      fuel: 2,
+      fuelDebt: 0,
+      coldDays: 0,
+      clothesWear: 0,
+      shoesWear: 0,
+      variety: 0,
+      hasMarket: false,
+      hasWater: false,
+      hasAle: false,
+      faithLevel: 0,
+      hasClothes: true,
+      hasShoes: true,
+      approval: 50,
+    };
     this.households.set(household.id, household);
     for (let m = 0; m < size; m++) {
       const spot = this.findWalkableNear(nearX + m, nearY);
@@ -276,12 +312,19 @@ export class Simulation {
 
   canPlaceField(x: number, y: number, w: number, h: number): boolean {
     if (w < FIELD_MIN_SIZE || h < FIELD_MIN_SIZE || w * h > FIELD_MAX_AREA) return false;
+    const drained = this.hasDev('fieldDrainage');
     for (let ty = y; ty < y + h; ty++) {
       for (let tx = x; tx < x + w; tx++) {
         if (!this.world.inBounds(tx, ty)) return false;
-        if (!this.world.isBuildable(tx, ty)) return false;
         const terr = this.world.terrainAt(tx, ty);
-        if (terr !== Terrain.Grass && terr !== Terrain.Meadow && terr !== Terrain.DryEarth) return false;
+        const marshOk = drained && terr === Terrain.Marsh;
+        if (!marshOk && !this.world.isBuildable(tx, ty)) return false;
+        if (marshOk) {
+          const i = this.world.idx(tx, ty);
+          if (this.world.occupancy[i] !== 0 || this.world.plotReserved[i] !== 0 || this.world.fieldReserved[i] !== 0) return false;
+        } else if (terr !== Terrain.Grass && terr !== Terrain.Meadow && terr !== Terrain.DryEarth) {
+          return false;
+        }
       }
     }
     return true;
@@ -495,6 +538,28 @@ export class Simulation {
         this.harvestCrunch = command.on;
         break;
       }
+      case 'setRations': {
+        if (command.level >= 0 && command.level <= 3) this.rations = command.level;
+        break;
+      }
+      case 'upgradePlot': {
+        if (!this.canUpgradePlot(command.plotId).ok) return;
+        const plot = this.plots.get(command.plotId)!;
+        const def = PLOT_UPGRADES[plot.level + 1];
+        for (const good of GOOD_LIST) {
+          const need = stockGet(def.cost, good);
+          if (need > 0) this.takeFromStorage(good, need);
+        }
+        plot.upgradeTicksLeft = def.upgradeSeconds * TICKS_PER_SECOND;
+        break;
+      }
+      case 'unlockDev': {
+        const node = DEV_NODES.find((n) => n.id === command.nodeId);
+        if (!node || this.devUnlocked.includes(node.id) || this.devPoints < node.cost) return;
+        this.devPoints -= node.cost;
+        this.devUnlocked.push(node.id);
+        break;
+      }
       case 'debugAddGood': {
         const storages = this.storagesAccepting(command.good);
         if (storages.length > 0) stockAdd(storages[0].stock, command.good, command.qty);
@@ -591,6 +656,8 @@ export class Simulation {
       inputInbound: {},
       workerHouseholdId: null,
       plotId: null,
+      cycleCount: 0,
+      serviceDebt: 0,
     };
     this.buildings.set(b.id, b);
     for (let ty = y; ty < y + def.h; ty++) {
@@ -618,6 +685,7 @@ export class Simulation {
       householdId: null,
       extension: null,
       extensionTicks: 0,
+      upgradeTicksLeft: 0,
     };
     house.plotId = plot.id;
     this.plots.set(plot.id, plot);
@@ -753,10 +821,8 @@ export class Simulation {
     return { x: this.startX, y: this.startY };
   }
 
-  private updateImmigration(): void {
-    this.immigrationTicks--;
-    if (this.immigrationTicks > 0) return;
-    this.immigrationTicks = IMMIGRATION_INTERVAL_SECONDS * TICKS_PER_SECOND;
+  /** Called by the growth system when approval attracts a new family. */
+  tryWelcomeArrival(): void {
     let openPlot: Plot | null = null;
     for (const p of this.plots.values()) {
       if (p.householdId === null) {
@@ -775,26 +841,88 @@ export class Simulation {
     if (house && house.built) household.plotId = openPlot.id;
   }
 
-  /** Continuous eating from granaries; hunger has no teeth until M3. */
-  private consumeFood(): void {
-    this.foodDebt += (this.people.size * FOOD_PER_PERSON_PER_DAY) / TICKS_PER_DAY;
-    if (this.foodDebt < 1) return;
-    const want = Math.floor(this.foodDebt);
-    let eaten = 0;
-    for (const b of this.buildings.values()) {
-      if (eaten >= want) break;
-      if (!b.built || b.type !== BuildingType.Granary) continue;
-      for (const good of FOOD_GOODS) {
-        if (eaten >= want) break;
-        const have = stockGet(b.stock, good);
-        if (have <= 0) continue;
-        const take = Math.min(have, want - eaten);
-        stockAdd(b.stock, good, -take);
-        eaten += take;
+  /** Called by the growth system when low approval drives a family out. */
+  emigrateHousehold(): void {
+    let leaver: Household | null = null;
+    let bestScore = -1;
+    for (const h of this.households.values()) {
+      // Homeless and workless families give up first.
+      const score = (h.plotId === null ? 2 : 0) + (h.workplaceId === null ? 1 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        leaver = h;
       }
     }
-    // Unmet appetite is dropped for now; approval consequences in M3.
-    this.foodDebt -= want;
+    if (!leaver) return;
+    for (const memberId of leaver.memberIds) this.people.delete(memberId);
+    if (leaver.workplaceId !== null) {
+      const b = this.buildings.get(leaver.workplaceId);
+      if (b && b.workerHouseholdId === leaver.id) b.workerHouseholdId = null;
+    }
+    if (leaver.plotId !== null) {
+      const plot = this.plots.get(leaver.plotId);
+      if (plot && plot.householdId === leaver.id) plot.householdId = null;
+    }
+    for (const plot of this.plots.values()) {
+      if (plot.householdId === leaver.id) plot.householdId = null;
+    }
+    this.households.delete(leaver.id);
+  }
+
+  advanceSettlementLevel(l2: number, l3: number): void {
+    while (this.settlementLevelIdx + 1 < SETTLEMENT_LEVELS.length) {
+      const next = SETTLEMENT_LEVELS[this.settlementLevelIdx + 1];
+      if (l2 >= next.level2Plots && l3 >= next.level3Plots) {
+        this.settlementLevelIdx++;
+        this.devPoints += next.points;
+      } else {
+        break;
+      }
+    }
+  }
+
+  /** Upgrade eligibility for the plot panel; reasons are UI strings. */
+  canUpgradePlot(plotId: number): { ok: boolean; reasons: string[] } {
+    const reasons: string[] = [];
+    const plot = this.plots.get(plotId);
+    if (!plot) return { ok: false, reasons: ['No such plot'] };
+    if (plot.level >= 3) return { ok: false, reasons: ['Already a fine townhouse'] };
+    if (plot.upgradeTicksLeft > 0) return { ok: false, reasons: ['Upgrade under way'] };
+    const house = this.buildings.get(plot.houseId);
+    if (!house || !house.built) return { ok: false, reasons: ['Home not yet built'] };
+    if (plot.householdId === null) return { ok: false, reasons: ['No family in residence'] };
+    const household = this.households.get(plot.householdId);
+    if (!household || household.plotId !== plot.id) return { ok: false, reasons: ['No family in residence'] };
+    const def = PLOT_UPGRADES[plot.level + 1];
+    if (!def) return { ok: false, reasons: ['No further level'] };
+    if (household.variety < def.varietyNeeded) reasons.push(`Wants ${def.varietyNeeded} food types (has ${household.variety})`);
+    if (def.needsMarket && !household.hasMarket) reasons.push('Wants market coverage');
+    if (def.needsFuel && household.fuel === 0) reasons.push('Wants fuel at home');
+    if (def.needsClothes && !household.hasClothes) reasons.push('Wants clothes at market');
+    if (def.needsAle && !household.hasAle) reasons.push('Wants a stocked tavern');
+    if (def.needsFaith && household.faithLevel === 0) reasons.push('Wants a chapel or church');
+    if (def.needsCobbledRoad && !this.plotTouchesCobbles(plot)) reasons.push('Wants a cobbled street');
+    for (const good of GOOD_LIST) {
+      const need = stockGet(def.cost, good);
+      if (need === 0) continue;
+      let available = 0;
+      for (const b of this.storagesAccepting(good)) {
+        available += stockGet(b.stock, good) - stockGet(b.reservedStock, good);
+      }
+      if (available < need) reasons.push(`Needs ${need} ${GOODS[good].name.toLowerCase()}`);
+    }
+    return { ok: reasons.length === 0, reasons };
+  }
+
+  private plotTouchesCobbles(plot: Plot): boolean {
+    for (let ty = plot.y - 1; ty <= plot.y + plot.h; ty++) {
+      for (let tx = plot.x - 1; tx <= plot.x + plot.w; tx++) {
+        const onEdge = tx === plot.x - 1 || tx === plot.x + plot.w || ty === plot.y - 1 || ty === plot.y + plot.h;
+        if (!onEdge || !this.world.inBounds(tx, ty)) continue;
+        if (this.world.roads[this.world.idx(tx, ty)] === RoadKind.Cobbled) return true;
+      }
+    }
+    return false;
   }
 
   /** Total edible stock and how many days it lasts at current mouths. */
@@ -817,9 +945,12 @@ export class Simulation {
     h.u32(this.rng.state);
     h.u32(this.nextPersonId).u32(this.nextHouseholdId).u32(this.nextBuildingId).u32(this.nextPlotId);
     h.u32(this.nextFieldId).u32(this.nextOxId);
-    h.u32(this.immigrationTicks);
+    h.u32(Math.max(0, this.arrivalTicksLeft)).u32(Math.max(0, this.emigrationTicksLeft));
     h.u8(this.harvestCrunch ? 1 : 0);
-    h.f32(this.foodDebt);
+    h.u8(this.rations);
+    h.f32(this.grief).f32(this.settlementApproval);
+    h.u8(this.devPoints).u8(this.settlementLevelIdx);
+    for (const id of this.devUnlocked) for (let i = 0; i < id.length; i++) h.u8(id.charCodeAt(i));
     hashStock(h, this.producedTotals);
     this.world.hashInto(h);
     for (const p of this.people.values()) {
@@ -829,6 +960,9 @@ export class Simulation {
     }
     for (const hh of this.households.values()) {
       h.u32(hh.id).u32(hh.plotId ?? 0).u32(hh.workplaceId ?? 0).u8(hh.memberIds.length);
+      h.f32(hh.foodDebt).f32(hh.fuel).f32(hh.fuelDebt).f32(hh.coldDays).f32(hh.clothesWear).f32(hh.shoesWear);
+      h.u8(hh.variety).u8(hh.faithLevel).f32(hh.approval);
+      h.u8((hh.hasMarket ? 1 : 0) | (hh.hasWater ? 2 : 0) | (hh.hasAle ? 4 : 0) | (hh.hasClothes ? 8 : 0) | (hh.hasShoes ? 16 : 0));
     }
     for (const b of this.buildings.values()) {
       h.u32(b.id).u8(b.type).u32(b.x).u32(b.y).u8(b.built ? 1 : 0);
@@ -839,11 +973,12 @@ export class Simulation {
       hashStock(h, b.reservedStock);
       hashStock(h, b.inputStock);
       hashStock(h, b.inputInbound);
+      h.u32(b.cycleCount).f32(b.serviceDebt);
     }
     for (const p of this.plots.values()) {
       h.u32(p.id).u32(p.x).u32(p.y).u8(p.w).u8(p.h).u8(p.level).u32(p.houseId).u32(p.householdId ?? 0);
       h.u8(p.extension === null ? 0 : ['garden', 'coop', 'goatShed', 'orchard'].indexOf(p.extension) + 1);
-      h.u32(p.extensionTicks);
+      h.u32(p.extensionTicks).u32(p.upgradeTicksLeft);
     }
     for (const f of this.fields.values()) {
       h.u32(f.id).u32(f.x).u32(f.y).u8(f.w).u8(f.h).u8(f.slotIndex);

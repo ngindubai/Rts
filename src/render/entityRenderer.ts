@@ -185,7 +185,8 @@ export class EntityRenderer {
     for (const b of this.sim.buildings.values()) {
       const def = BUILDING_DATA[b.type];
       const progress = b.built ? 1 : 1 - b.buildTicksLeft / (def.buildSeconds * 20);
-      const stateKey = `${b.built ? 'b' : materialsComplete(b) ? 'c' : 'w'}:${progress.toFixed(2)}:${JSON.stringify(b.stock)}`;
+      const level = b.plotId !== null ? (this.sim.plots.get(b.plotId)?.level ?? 1) : 0;
+      const stateKey = `${b.built ? 'b' : materialsComplete(b) ? 'c' : 'w'}:${progress.toFixed(2)}:${level}:${JSON.stringify(b.stock)}`;
       let sprite = this.buildingSprites.get(b.id);
       if (!sprite) {
         sprite = { g: new Graphics(), stateKey: '' };
@@ -235,11 +236,27 @@ export class EntityRenderer {
       return;
     }
 
-    // Built: extruded walls with a roof, north-west light.
-    const height = 14 + Math.min(b.w, b.h) * 3;
-    const wallL = scaleColour(def.colour, 0.82);
-    const wallR = scaleColour(def.colour, 0.62);
-    const roofT = def.roofColour;
+    // Built: extruded walls with a roof, north-west light. Houses grow
+    // taller and finer with their plot level.
+    const level = b.plotId !== null ? (this.sim.plots.get(b.plotId)?.level ?? 1) : 0;
+    let height = 14 + Math.min(b.w, b.h) * 3;
+    let bodyColour = def.colour;
+    let roofColour = def.roofColour;
+    if (b.type === BuildingType.House) {
+      if (level >= 2) {
+        height += 6;
+        bodyColour = 0xb59a6e; // timber framing over daub
+        roofColour = 0x9a5f38;
+      }
+      if (level >= 3) {
+        height += 6;
+        bodyColour = 0xc0b090; // dressed stone
+        roofColour = 0x707a86; // slate
+      }
+    }
+    const wallL = scaleColour(bodyColour, 0.82);
+    const wallR = scaleColour(bodyColour, 0.62);
+    const roofT = roofColour;
     const lift = (p: { x: number; y: number }) => ({ x: p.x, y: p.y - height });
     const t0 = lift(base[0]);
     const t1 = lift(base[1]);

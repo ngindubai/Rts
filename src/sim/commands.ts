@@ -23,6 +23,9 @@ export type Command =
   | { type: 'setFieldRotation'; fieldId: number; rotation: [RotationSlot, RotationSlot, RotationSlot] }
   | { type: 'setPlotExtension'; plotId: number; extension: BackyardExtension }
   | { type: 'setHarvestCrunch'; on: boolean }
+  | { type: 'setRations'; level: number }
+  | { type: 'upgradePlot'; plotId: number }
+  | { type: 'unlockDev'; nodeId: string }
   | { type: 'debugAddGood'; good: Good; qty: number }
   | { type: 'debugPaintTerrain'; x: number; y: number; terrain: Terrain }
   | { type: 'debugAdjustFertility'; x: number; y: number; crop: 'grain' | 'vegetable' | 'flax'; delta: number };
