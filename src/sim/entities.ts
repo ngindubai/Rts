@@ -39,7 +39,8 @@ export type Task =
       workTicks: number;
     }
   | { kind: 'process'; buildingId: number; stage: 'toBuilding' | 'working'; workTicks: number; recipeIdx: number }
-  | { kind: 'farm'; fieldId: number; stage: 'toField' | 'working' };
+  | { kind: 'farm'; fieldId: number; stage: 'toField' | 'working' }
+  | { kind: 'dig'; tileIdx: number; stage: 'toTile' | 'digging'; workTicks: number };
 
 export interface Person {
   id: number;
@@ -116,6 +117,8 @@ export interface Building {
   cycleCount: number;
   /** Fractional service consumption (tavern ale, and similar). */
   serviceDebt: number;
+  /** Gatehouses only: barred against everyone when locked. */
+  locked: boolean;
 }
 
 export interface Plot {

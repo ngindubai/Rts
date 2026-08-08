@@ -5,13 +5,40 @@ import { screenToTile, tileToScreen } from '../render/iso';
 import { BuildingType, BUILDING_DATA } from '../data/buildingData';
 import { RoadKind } from '../sim/world';
 import { Building, Field, Person, Plot } from '../sim/entities';
+import {
+  CRENELLATION_COST,
+  MoatState,
+  PIT_COST_TIMBER,
+  PITCH_DITCH_COST_PITCH,
+  TrapKind,
+  WALL_DATA,
+  WallKind,
+} from '../data/castleData';
+import { Good } from '../data/goodsData';
 
 export type UiMode =
   | { kind: 'select' }
   | { kind: 'placeBuilding'; building: BuildingType }
   | { kind: 'road'; road: RoadKind }
   | { kind: 'plot' }
-  | { kind: 'field' };
+  | { kind: 'field' }
+  | { kind: 'wall'; wall: WallKind }
+  | { kind: 'crenellate' }
+  | { kind: 'demolishWall' }
+  | { kind: 'moat' }
+  | { kind: 'trap'; trap: TrapKind };
+
+/** Modes painted by dragging a continuous line of tiles. */
+function isPaintMode(mode: UiMode): boolean {
+  return (
+    mode.kind === 'road' ||
+    mode.kind === 'wall' ||
+    mode.kind === 'crenellate' ||
+    mode.kind === 'demolishWall' ||
+    mode.kind === 'moat' ||
+    mode.kind === 'trap'
+  );
+}
 
 export type Selection =
   | { kind: 'building'; id: number }
@@ -74,7 +101,7 @@ export class InputController {
     });
     window.addEventListener('pointermove', (e) => {
       this.hoverTile = this.tileAtScreen(e.clientX, e.clientY);
-      if (this.dragStart && (this.mode.kind === 'road') && this.hoverTile) {
+      if (this.dragStart && isPaintMode(this.mode) && this.hoverTile) {
         this.extendRoad(this.hoverTile);
       }
     });
@@ -103,7 +130,12 @@ export class InputController {
         }
         break;
       }
-      case 'road': {
+      case 'road':
+      case 'wall':
+      case 'crenellate':
+      case 'demolishWall':
+      case 'moat':
+      case 'trap': {
         this.dragStart = tile;
         this.roadTiles = [];
         this.roadSeen.clear();
@@ -120,8 +152,28 @@ export class InputController {
   }
 
   private onLeftUp(): void {
-    if (this.mode.kind === 'road' && this.roadTiles.length > 0) {
-      this.sim.issue({ type: 'paintRoad', kind: this.mode.road, tiles: this.roadTiles });
+    if (isPaintMode(this.mode) && this.roadTiles.length > 0) {
+      const tiles = this.roadTiles;
+      switch (this.mode.kind) {
+        case 'road':
+          this.sim.issue({ type: 'paintRoad', kind: this.mode.road, tiles });
+          break;
+        case 'wall':
+          this.sim.issue({ type: 'buildWalls', kind: this.mode.wall, tiles });
+          break;
+        case 'crenellate':
+          this.sim.issue({ type: 'crenellate', tiles });
+          break;
+        case 'demolishWall':
+          this.sim.issue({ type: 'demolishWalls', tiles });
+          break;
+        case 'moat':
+          this.sim.issue({ type: 'designateMoat', tiles });
+          break;
+        case 'trap':
+          this.sim.issue({ type: 'placeTrap', kind: this.mode.trap, tiles });
+          break;
+      }
       this.roadTiles = [];
       this.roadSeen.clear();
       this.lastRoadTile = null;
@@ -236,11 +288,15 @@ export class InputController {
         drawRect(g, x, y, def.w, def.h, ok);
         break;
       }
-      case 'road': {
-        for (const t of this.roadTiles) {
-          drawRect(g, t.x, t.y, 1, 1, this.sim.canPaintRoad(t.x, t.y));
-        }
-        if (!this.dragStart) drawRect(g, this.hoverTile.x, this.hoverTile.y, 1, 1, this.sim.canPaintRoad(this.hoverTile.x, this.hoverTile.y));
+      case 'road':
+      case 'wall':
+      case 'crenellate':
+      case 'demolishWall':
+      case 'moat':
+      case 'trap': {
+        const ok = (x: number, y: number) => this.paintValid(x, y);
+        for (const t of this.roadTiles) drawRect(g, t.x, t.y, 1, 1, ok(t.x, t.y));
+        if (!this.dragStart) drawRect(g, this.hoverTile.x, this.hoverTile.y, 1, 1, ok(this.hoverTile.x, this.hoverTile.y));
         break;
       }
       case 'plot': {
@@ -275,6 +331,61 @@ export class InputController {
         }
         break;
       }
+    }
+  }
+
+  /** Whether the current paint mode may act on a tile. */
+  private paintValid(x: number, y: number): boolean {
+    if (!this.sim.world.inBounds(x, y)) return false;
+    const i = this.sim.world.idx(x, y);
+    switch (this.mode.kind) {
+      case 'road':
+        return this.sim.canPaintRoad(x, y);
+      case 'wall':
+        return this.sim.canBuildWallAt(x, y, this.mode.wall);
+      case 'crenellate': {
+        const wall = this.sim.world.walls[i];
+        return (wall === WallKind.Stone || wall === WallKind.HighStone) && this.sim.world.crenellated[i] === 0;
+      }
+      case 'demolishWall':
+        return this.sim.world.walls[i] !== WallKind.None;
+      case 'moat':
+        return this.sim.world.moat[i] === MoatState.None && this.sim.world.isBuildable(x, y);
+      case 'trap':
+        return (
+          this.sim.world.traps[i] === TrapKind.None &&
+          this.sim.world.walls[i] === WallKind.None &&
+          this.sim.world.occupancy[i] === 0 &&
+          this.sim.world.isWalkable(x, y)
+        );
+      default:
+        return false;
+    }
+  }
+
+  /** Live cost readout for the current paint drag, or null. */
+  paintCost(): { qty: number; label: string } | null {
+    const mode = this.mode;
+    const count = this.roadTiles.filter((t) => this.paintValid(t.x, t.y)).length;
+    if (count === 0) return null;
+    switch (mode.kind) {
+      case 'road':
+        return mode.road === RoadKind.Cobbled ? { qty: count, label: 'stone' } : { qty: 0, label: 'free' };
+      case 'wall': {
+        const def = WALL_DATA[mode.wall];
+        if (!def) return null;
+        return { qty: count * def.cost.qty, label: def.cost.good === Good.Timber ? 'timber' : 'stone' };
+      }
+      case 'crenellate':
+        return { qty: count * CRENELLATION_COST, label: 'stone' };
+      case 'trap':
+        return mode.trap === TrapKind.KillingPit
+          ? { qty: count * PIT_COST_TIMBER, label: 'timber' }
+          : { qty: count * PITCH_DITCH_COST_PITCH, label: 'pitch' };
+      case 'moat':
+        return { qty: count, label: 'tiles to dig' };
+      default:
+        return null;
     }
   }
 

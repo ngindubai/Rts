@@ -27,7 +27,7 @@ export class SelectionPanel {
         else if (action === 'demolish') {
           this.sim.issue({ type: 'demolish', buildingId: b.id });
           this.input.setSelection(null);
-        }
+        } else if (action === 'gate') this.sim.issue({ type: 'toggleGateLock', buildingId: b.id });
         return;
       }
       const f = this.input.selectedField();
@@ -101,6 +101,11 @@ export class SelectionPanel {
         (g) => `${stockGet(b.inputStock, g)} ${GOODS[g].name.toLowerCase()}`,
       );
       if (inputs.length > 0) html += `<p>Awaiting use: ${inputs.join(', ')}</p>`;
+      if (def.hp !== undefined) html += `<p>Structure: ${def.hp} hit points</p>`;
+      if (def.isGate) {
+        html += `<p>${b.locked ? 'Barred against all' : 'Open to your folk'}</p>`;
+        html += `<button data-action="gate">${b.locked ? 'Unbar the gate' : 'Bar the gate'}</button>`;
+      }
       const staffable = def.kind === 'production' || def.kind === 'processing' || def.kind === 'farm';
       if (staffable) {
         if (b.workerHouseholdId !== null) {

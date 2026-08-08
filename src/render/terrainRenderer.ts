@@ -38,25 +38,33 @@ export class TerrainRenderer {
     }
   }
 
-  /** Redraws chunks if the season, overlay or any tile changed, then culls. */
-  update(season: Season, viewLeft: number, viewTop: number, viewRight: number, viewBottom: number): void {
+  /**
+   * Redraws chunks if the season, overlay or any tile changed, then
+   * culls. `changed` is the sim's dirty-tile list for this frame.
+   */
+  update(
+    season: Season,
+    changed: readonly number[],
+    viewLeft: number,
+    viewTop: number,
+    viewRight: number,
+    viewBottom: number,
+  ): void {
     if (season !== this.drawnSeason || this.overlay !== this.drawnOverlay) {
       this.drawnSeason = season;
       this.drawnOverlay = this.overlay;
-      this.world.changedTiles.length = 0;
       for (let cy = 0; cy < this.chunksY; cy++) {
         for (let cx = 0; cx < this.chunksX; cx++) {
           this.drawChunk(this.chunks[cy * this.chunksX + cx], cx, cy, season);
         }
       }
-    } else if (this.world.changedTiles.length > 0) {
+    } else if (changed.length > 0) {
       const dirty = new Set<number>();
-      for (const idx of this.world.changedTiles) {
+      for (const idx of changed) {
         const cx = ((idx % this.world.width) / CHUNK) | 0;
         const cy = (idx / this.world.width / CHUNK) | 0;
         dirty.add(cy * this.chunksX + cx);
       }
-      this.world.changedTiles.length = 0;
       for (const c of dirty) {
         this.drawChunk(this.chunks[c], c % this.chunksX, (c / this.chunksX) | 0, season);
       }

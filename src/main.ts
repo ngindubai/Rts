@@ -7,6 +7,7 @@ import { Camera } from './render/camera';
 import { OVERLAY_MODES, TerrainRenderer } from './render/terrainRenderer';
 import { EntityRenderer } from './render/entityRenderer';
 import { CoverageRenderer, COVERAGE_MODES } from './render/coverageRenderer';
+import { CastleRenderer } from './render/castleRenderer';
 import { TopBar } from './ui/topbar';
 import { BuildMenu } from './ui/buildMenu';
 import { SelectionPanel } from './ui/selectionPanel';
@@ -43,6 +44,9 @@ async function boot(): Promise<void> {
   const terrain = new TerrainRenderer(sim.world);
   worldLayer.addChild(terrain.container);
 
+  const castle = new CastleRenderer(sim);
+  worldLayer.addChild(castle.container);
+
   const entities = new EntityRenderer(sim);
   worldLayer.addChild(entities.container);
 
@@ -74,7 +78,7 @@ async function boot(): Promise<void> {
       tradePanel.toggle();
     },
   );
-  new BuildMenu(input);
+  const buildMenu = new BuildMenu(input);
   const selectionPanel = new SelectionPanel(sim, input);
 
   let speedIndex = 1;
@@ -125,7 +129,13 @@ async function boot(): Promise<void> {
 
     const halfW = window.innerWidth / 2 / camera.zoom;
     const halfH = window.innerHeight / 2 / camera.zoom;
-    terrain.update(sim.calendar.season, camera.x - halfW, camera.y - halfH, camera.x + halfW, camera.y + halfH);
+    // Drain the sim's dirty-tile list once and share it with every
+    // renderer that draws from tile layers.
+    const changed = sim.world.changedTiles;
+    castle.markTiles(changed);
+    terrain.update(sim.calendar.season, changed, camera.x - halfW, camera.y - halfH, camera.x + halfW, camera.y + halfH);
+    changed.length = 0;
+    castle.update();
 
     const alpha = speed === 0 ? 1 : Math.min(1, accumulator / TICK_MS);
     entities.update(alpha);
@@ -136,6 +146,7 @@ async function boot(): Promise<void> {
     selectionPanel.update();
     panels.update();
     tradePanel.update();
+    buildMenu.update();
   });
 }
 

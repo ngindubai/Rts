@@ -6,6 +6,7 @@ import { Terrain } from '../terrain';
 import { TERRAIN_DATA } from '../../data/terrainData';
 import { BUILDING_DATA, BuildingType, GATHER_RANGE } from '../../data/buildingData';
 import { workField } from './farming';
+import { MoatState, MOAT_DIG_SECONDS } from '../../data/castleData';
 import { Good } from '../../data/goodsData';
 import { Deposit } from '../terrain';
 import { stockAdd, stockGet, stockTotal } from '../entities';
@@ -62,6 +63,9 @@ export function updatePeople(sim: Simulation): void {
         break;
       case 'farm':
         updateFarm(sim, person, seasonMult);
+        break;
+      case 'dig':
+        updateDig(sim, person, seasonMult);
         break;
     }
   }
@@ -663,6 +667,47 @@ function updateFarm(sim: Simulation, person: Person, seasonMult: number): void {
     return;
   }
   workField(sim, field, 1);
+}
+
+// --------------------------------------------------------------------
+// Moat digging: walk to a designated tile and dig it out.
+
+function updateDig(sim: Simulation, person: Person, seasonMult: number): void {
+  const task = person.task as Extract<Person['task'], { kind: 'dig' }>;
+  const world = sim.world;
+  const state = world.moat[task.tileIdx] as MoatState;
+  if (state !== MoatState.BeingDug) {
+    sim.resetToIdle(person);
+    return;
+  }
+  const tx = task.tileIdx % world.width;
+  const ty = (task.tileIdx / world.width) | 0;
+  if (task.stage === 'toTile') {
+    if (!person.path) {
+      const path = findPath(world, Math.round(person.x), Math.round(person.y), tx, ty);
+      if (!path) {
+        world.moat[task.tileIdx] = MoatState.Designated;
+        sim.resetToIdle(person);
+        return;
+      }
+      person.path = path;
+      person.pathIdx = 0;
+    }
+    if (moveAlong(sim, person, seasonMult)) {
+      task.stage = 'digging';
+      task.workTicks = MOAT_DIG_SECONDS * TICKS_PER_SECOND;
+    }
+    return;
+  }
+  task.workTicks--;
+  if (task.workTicks > 0) return;
+  world.moat[task.tileIdx] = MoatState.Dug;
+  world.markChanged(task.tileIdx);
+  // Step clear so the digger does not stand in its own ditch.
+  const clear = sim.findWalkableNear(tx, ty);
+  person.x = clear.x;
+  person.y = clear.y;
+  sim.resetToIdle(person);
 }
 
 // --------------------------------------------------------------------

@@ -34,6 +34,13 @@ export enum BuildingType {
   Church = 30,
   MarketSquare = 31,
   TradingPost = 32,
+  LookoutTower = 33,
+  DefenceTurret = 34,
+  SquareTower = 35,
+  RoundTower = 36,
+  SmallGatehouse = 37,
+  LargeGatehouse = 38,
+  Brazier = 39,
 }
 
 /** What a production building must stand on or beside. */
@@ -57,7 +64,15 @@ export interface BuildingDef {
    * market square); their larders are stocked by general labour and
    * consumed by nearby households.
    */
-  kind: 'storage' | 'production' | 'processing' | 'house' | 'farm' | 'stable' | 'service';
+  /**
+   * castle: defensive works paid instantly from storage and raised at
+   * once, keeping castle building snappy.
+   */
+  kind: 'storage' | 'production' | 'processing' | 'house' | 'farm' | 'stable' | 'service' | 'castle';
+  /** Castle towers and gatehouses have structure hit points. */
+  hp?: number;
+  /** Gate buildings pass friendly traffic and can be locked. */
+  isGate?: boolean;
   /** Good produced each cycle, for simple extraction buildings. */
   produces?: Good;
   /** A bonus good produced every n cycles (hunters skin their kills). */
@@ -552,6 +567,106 @@ export const BUILDING_DATA: Record<BuildingType, BuildingDef> = {
     placeable: true,
     colour: 0xa8885a,
     roofColour: 0x866a44,
+  },
+  [BuildingType.LookoutTower]: {
+    name: 'Lookout tower',
+    description: 'A slender watch tower. Eyes on the horizon.',
+    w: 2,
+    h: 2,
+    cost: { [Good.Stone]: 10 },
+    buildSeconds: 0,
+    kind: 'castle',
+    hp: 800,
+    requires: 'none',
+    placeable: true,
+    colour: 0x8f8f96,
+    roofColour: 0x74747c,
+  },
+  [BuildingType.DefenceTurret]: {
+    name: 'Defence turret',
+    description: 'A compact tower for a handful of archers.',
+    w: 2,
+    h: 2,
+    cost: { [Good.Stone]: 20 },
+    buildSeconds: 0,
+    kind: 'castle',
+    hp: 1400,
+    requires: 'none',
+    placeable: true,
+    colour: 0x88888f,
+    roofColour: 0x6e6e76,
+  },
+  [BuildingType.SquareTower]: {
+    name: 'Square tower',
+    description: 'A strong tower that can mount a siege engine.',
+    w: 3,
+    h: 3,
+    cost: { [Good.Stone]: 35 },
+    buildSeconds: 0,
+    kind: 'castle',
+    hp: 2200,
+    requires: 'none',
+    placeable: true,
+    colour: 0x84848c,
+    roofColour: 0x696971,
+  },
+  [BuildingType.RoundTower]: {
+    name: 'Round tower',
+    description: 'The stoutest tower of all; shrugs off stones.',
+    w: 3,
+    h: 3,
+    cost: { [Good.Stone]: 40 },
+    buildSeconds: 0,
+    kind: 'castle',
+    hp: 2800,
+    requires: 'none',
+    placeable: true,
+    colour: 0x8a8a92,
+    roofColour: 0x707078,
+  },
+  [BuildingType.SmallGatehouse]: {
+    name: 'Small gatehouse',
+    description: 'A defended gate. Friendly folk pass; it bars in a crisis.',
+    w: 2,
+    h: 2,
+    cost: { [Good.Stone]: 10 },
+    buildSeconds: 0,
+    kind: 'castle',
+    hp: 1200,
+    isGate: true,
+    requires: 'none',
+    placeable: true,
+    colour: 0x8f8a80,
+    roofColour: 0x746f66,
+  },
+  [BuildingType.LargeGatehouse]: {
+    name: 'Large gatehouse',
+    description: 'A broad fortified gate for a main road.',
+    w: 3,
+    h: 3,
+    cost: { [Good.Stone]: 20 },
+    buildSeconds: 0,
+    kind: 'castle',
+    hp: 2000,
+    isGate: true,
+    requires: 'none',
+    placeable: true,
+    colour: 0x8f8a80,
+    roofColour: 0x746f66,
+  },
+  [BuildingType.Brazier]: {
+    name: 'Brazier',
+    description: 'A crewed fire basket for igniting pitch (once archers arrive).',
+    w: 1,
+    h: 1,
+    cost: { [Good.Timber]: 3, [Good.Stone]: 2 },
+    buildSeconds: 0,
+    kind: 'castle',
+    hp: 200,
+    requires: 'none',
+    placeable: true,
+    colour: 0x6a5a44,
+    roofColour: 0xd06828,
   },
   [BuildingType.MarketSquare]: {
     name: 'Market square',

@@ -1,5 +1,6 @@
 import { Deposit, Terrain } from './terrain';
 import { TERRAIN_DATA } from '../data/terrainData';
+import { GateState, MoatState, WallKind } from '../data/castleData';
 import { StateHasher } from './hash';
 
 export enum RoadKind {
@@ -36,6 +37,16 @@ export class World {
   plotReserved: Uint32Array;
   /** Field id + 1 covering each tile, 0 when free. Fields stay walkable. */
   fieldReserved: Uint32Array;
+  /** Castle walls: WallKind per tile. */
+  walls: Uint8Array;
+  /** Crenellation flags per wall tile. */
+  crenellated: Uint8Array;
+  /** Moat: none, designated, dug. */
+  moat: Uint8Array;
+  /** Traps: none, killing pit, pitch ditch. */
+  traps: Uint8Array;
+  /** Gate passage: not a gate, open to friendlies, locked. */
+  gateState: Uint8Array;
 
   /**
    * Tiles whose appearance changed this frame, for the renderer to
@@ -59,6 +70,11 @@ export class World {
     this.occupancy = new Uint32Array(n);
     this.plotReserved = new Uint32Array(n);
     this.fieldReserved = new Uint32Array(n);
+    this.walls = new Uint8Array(n);
+    this.crenellated = new Uint8Array(n);
+    this.moat = new Uint8Array(n);
+    this.traps = new Uint8Array(n);
+    this.gateState = new Uint8Array(n);
   }
 
   idx(x: number, y: number): number {
@@ -77,8 +93,27 @@ export class World {
     return this.deposit[this.idx(x, y)] as Deposit;
   }
 
+  /**
+   * Ground walkability for friendly villagers and carts: gates pass
+   * them while unlocked. Hostile agents use isWalkableHostile.
+   */
   isWalkable(x: number, y: number): boolean {
-    return TERRAIN_DATA[this.terrainAt(x, y)].walkable && this.occupancy[this.idx(x, y)] === 0;
+    const i = this.idx(x, y);
+    if (!TERRAIN_DATA[this.terrainAt(x, y)].walkable) return false;
+    if (this.moat[i] === MoatState.Dug) return false;
+    const wall = this.walls[i] as WallKind;
+    if (wall !== WallKind.None && wall !== WallKind.WoodenGate) return false;
+    if (this.occupancy[i] !== 0) return this.gateState[i] === GateState.Open;
+    return true;
+  }
+
+  /** Walkability for raiders: every gate and wall bars them. */
+  isWalkableHostile(x: number, y: number): boolean {
+    const i = this.idx(x, y);
+    if (!TERRAIN_DATA[this.terrainAt(x, y)].walkable) return false;
+    if (this.moat[i] === MoatState.Dug) return false;
+    if (this.walls[i] !== WallKind.None) return false;
+    return this.occupancy[i] === 0;
   }
 
   isBuildable(x: number, y: number): boolean {
@@ -88,6 +123,8 @@ export class World {
       this.occupancy[this.idx(x, y)] === 0 &&
       this.plotReserved[this.idx(x, y)] === 0 &&
       this.fieldReserved[this.idx(x, y)] === 0 &&
+      this.walls[this.idx(x, y)] === 0 &&
+      this.moat[this.idx(x, y)] === 0 &&
       this.roads[this.idx(x, y)] === RoadKind.None
     );
   }
@@ -111,5 +148,10 @@ export class World {
     h.f32Array(this.fertilityFlax);
     h.bytes(this.roads);
     h.u16Array(this.traffic);
+    h.bytes(this.walls);
+    h.bytes(this.crenellated);
+    h.bytes(this.moat);
+    h.bytes(this.traps);
+    h.bytes(this.gateState);
   }
 }

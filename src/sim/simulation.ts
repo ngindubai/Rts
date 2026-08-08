@@ -34,6 +34,17 @@ import { updateTrade } from './systems/trade';
 import { updateBandits } from './systems/bandits';
 import { DEV_NODES, PLOT_UPGRADES, SETTLEMENT_LEVELS } from '../data/developmentData';
 import { ROUTE_COST, START_PURSE, START_TREASURY } from '../data/tradeData';
+import {
+  CRENELLATION_COST,
+  GateState,
+  MoatState,
+  PIT_COST_TIMBER,
+  PITCH_DITCH_COST_PITCH,
+  TrapKind,
+  WALL_DATA,
+  WallKind,
+} from '../data/castleData';
+import { TERRAIN_DATA } from '../data/terrainData';
 import { BANDIT_CAMPS_MAX, BANDIT_CAMPS_MIN, FIRST_RAID_SECONDS } from '../data/banditData';
 import { Bandit, BanditCamp, Caravan, TradeRule } from './entities';
 
@@ -111,6 +122,8 @@ export class Simulation {
   private nextCaravanId = 1;
   private nextBanditId = 1;
   private nextCampId = 1;
+  private moatCache: number[] = [];
+  private moatCacheTick = -1;
 
   nextCaravanIdValue(): number {
     return this.nextCaravanId++;
@@ -321,6 +334,28 @@ export class Simulation {
       }
       return true;
     }
+    if (def.isGate) {
+      // Gatehouses straddle roads by design.
+      for (let ty = y; ty < y + def.h; ty++) {
+        for (let tx = x; tx < x + def.w; tx++) {
+          if (!this.world.inBounds(tx, ty)) return false;
+          const i = this.world.idx(tx, ty);
+          const terr = this.world.terrainAt(tx, ty);
+          if (!TERRAIN_DATA[terr].buildable) return false;
+          if (
+            this.world.deposit[i] !== Deposit.None ||
+            this.world.occupancy[i] !== 0 ||
+            this.world.plotReserved[i] !== 0 ||
+            this.world.fieldReserved[i] !== 0 ||
+            this.world.walls[i] !== WallKind.None ||
+            this.world.moat[i] !== MoatState.None
+          ) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
     if (!this.footprintBuildable(x, y, def.w, def.h)) return false;
     switch (def.requires) {
       case 'trees':
@@ -369,6 +404,21 @@ export class Simulation {
       }
     }
     return best;
+  }
+
+  /** Walls rise on open buildable ground; gates may sit on roads. */
+  canBuildWallAt(x: number, y: number, kind: WallKind): boolean {
+    if (!this.world.inBounds(x, y)) return false;
+    const i = this.world.idx(x, y);
+    if (this.world.walls[i] !== WallKind.None) return false;
+    if (this.world.occupancy[i] !== 0 || this.world.plotReserved[i] !== 0 || this.world.fieldReserved[i] !== 0) return false;
+    if (this.world.moat[i] !== MoatState.None || this.world.traps[i] !== TrapKind.None) return false;
+    const terr = this.world.terrainAt(x, y);
+    if (!TERRAIN_DATA[terr].buildable) return false;
+    if (this.world.deposit[i] !== Deposit.None) return false;
+    // Wooden gates and stairs may straddle a road; solid walls may not.
+    if (this.world.roads[i] !== RoadKind.None && kind !== WallKind.WoodenGate && kind !== WallKind.Stairs) return false;
+    return true;
   }
 
   canPlaceField(x: number, y: number, w: number, h: number): boolean {
@@ -497,11 +547,38 @@ export class Simulation {
     switch (command.type) {
       case 'placeBuilding': {
         if (!this.canPlaceBuilding(command.building, command.x, command.y)) return;
-        const purseCost = BUILDING_DATA[command.building].purseCost ?? 0;
+        const def = BUILDING_DATA[command.building];
+        const purseCost = def.purseCost ?? 0;
         if (purseCost > 0) {
           if (this.purse < purseCost) return;
-          this.purse -= purseCost;
         }
+        if (def.kind === 'castle') {
+          // Castle works pay from storage instantly and rise at once.
+          for (const good of GOOD_LIST) {
+            const need = stockGet(def.cost, good);
+            if (need === 0) continue;
+            let available = 0;
+            for (const b of this.storagesAccepting(good)) {
+              available += stockGet(b.stock, good) - stockGet(b.reservedStock, good);
+            }
+            if (available < need) return;
+          }
+          if (purseCost > 0) this.purse -= purseCost;
+          for (const good of GOOD_LIST) {
+            const need = stockGet(def.cost, good);
+            if (need > 0) this.takeFromStorage(good, need);
+          }
+          const b = this.createBuilding(command.building, command.x, command.y, true);
+          if (def.isGate) {
+            for (let ty = b.y; ty < b.y + b.h; ty++) {
+              for (let tx = b.x; tx < b.x + b.w; tx++) {
+                this.world.gateState[this.world.idx(tx, ty)] = GateState.Open;
+              }
+            }
+          }
+          break;
+        }
+        if (purseCost > 0) this.purse -= purseCost;
         this.createBuilding(command.building, command.x, command.y, false);
         break;
       }
@@ -650,6 +727,83 @@ export class Simulation {
         this.devUnlocked.push(node.id);
         break;
       }
+      case 'buildWalls': {
+        const def = WALL_DATA[command.kind];
+        if (!def) return;
+        for (const t of command.tiles) {
+          if (!this.canBuildWallAt(t.x, t.y, command.kind)) continue;
+          if (!this.takeFromStorage(def.cost.good, def.cost.qty)) break;
+          const i = this.world.idx(t.x, t.y);
+          this.world.walls[i] = command.kind;
+          this.world.markChanged(i);
+        }
+        break;
+      }
+      case 'demolishWalls': {
+        for (const t of command.tiles) {
+          if (!this.world.inBounds(t.x, t.y)) continue;
+          const i = this.world.idx(t.x, t.y);
+          if (this.world.walls[i] !== WallKind.None) {
+            this.world.walls[i] = WallKind.None;
+            this.world.crenellated[i] = 0;
+            this.world.markChanged(i);
+          }
+        }
+        break;
+      }
+      case 'crenellate': {
+        for (const t of command.tiles) {
+          if (!this.world.inBounds(t.x, t.y)) continue;
+          const i = this.world.idx(t.x, t.y);
+          const kind = this.world.walls[i] as WallKind;
+          if ((kind === WallKind.Stone || kind === WallKind.HighStone) && this.world.crenellated[i] === 0) {
+            if (!this.takeFromStorage(Good.Stone, CRENELLATION_COST)) break;
+            this.world.crenellated[i] = 1;
+            this.world.markChanged(i);
+          }
+        }
+        break;
+      }
+      case 'designateMoat': {
+        for (const t of command.tiles) {
+          if (!this.world.inBounds(t.x, t.y)) continue;
+          const i = this.world.idx(t.x, t.y);
+          if (this.world.moat[i] !== MoatState.None) continue;
+          if (!this.world.isBuildable(t.x, t.y)) continue;
+          this.world.moat[i] = MoatState.Designated;
+          this.world.markChanged(i);
+        }
+        break;
+      }
+      case 'placeTrap': {
+        const cost =
+          command.kind === TrapKind.KillingPit
+            ? { good: Good.Timber, qty: PIT_COST_TIMBER }
+            : { good: Good.Pitch, qty: PITCH_DITCH_COST_PITCH };
+        for (const t of command.tiles) {
+          if (!this.world.inBounds(t.x, t.y)) continue;
+          const i = this.world.idx(t.x, t.y);
+          if (this.world.traps[i] !== TrapKind.None) continue;
+          const terr = this.world.terrainAt(t.x, t.y);
+          if (!TERRAIN_DATA[terr].walkable || this.world.walls[i] !== 0 || this.world.occupancy[i] !== 0) continue;
+          if (!this.takeFromStorage(cost.good, cost.qty)) break;
+          this.world.traps[i] = command.kind;
+          this.world.markChanged(i);
+        }
+        break;
+      }
+      case 'toggleGateLock': {
+        const b = this.buildings.get(command.buildingId);
+        if (!b || !BUILDING_DATA[b.type].isGate) return;
+        b.locked = !b.locked;
+        const state = b.locked ? GateState.Locked : GateState.Open;
+        for (let ty = b.y; ty < b.y + b.h; ty++) {
+          for (let tx = b.x; tx < b.x + b.w; tx++) {
+            this.world.gateState[this.world.idx(tx, ty)] = state;
+          }
+        }
+        break;
+      }
       case 'debugAddGood': {
         const storages = this.storagesAccepting(command.good);
         if (storages.length > 0) stockAdd(storages[0].stock, command.good, command.qty);
@@ -748,6 +902,7 @@ export class Simulation {
       plotId: null,
       cycleCount: 0,
       serviceDebt: 0,
+      locked: false,
     };
     this.buildings.set(b.id, b);
     for (let ty = y; ty < y + def.h; ty++) {
@@ -841,6 +996,13 @@ export class Simulation {
   }
 
   removeBuilding(b: Building): void {
+    if (BUILDING_DATA[b.type].isGate) {
+      for (let ty = b.y; ty < b.y + b.h; ty++) {
+        for (let tx = b.x; tx < b.x + b.w; tx++) {
+          this.world.gateState[this.world.idx(tx, ty)] = GateState.NotGate;
+        }
+      }
+    }
     if (b.type === BuildingType.HitchingPost) {
       for (const ox of [...this.oxen.values()]) {
         if (ox.postId === b.id) {
@@ -886,6 +1048,20 @@ export class Simulation {
     }
     // Anyone working this building resets next people update.
     this.buildings.delete(b.id);
+  }
+
+  /**
+   * Moat tiles awaiting a digger. Scanned lazily and cached, since the
+   * job system asks every scan but designations change rarely.
+   */
+  designatedMoatTiles(): number[] {
+    if (this.moatCacheTick === this.tick) return this.moatCache;
+    this.moatCacheTick = this.tick;
+    this.moatCache = [];
+    for (let i = 0; i < this.world.moat.length; i++) {
+      if (this.world.moat[i] === MoatState.Designated) this.moatCache.push(i);
+    }
+    return this.moatCache;
   }
 
   recordProduction(good: Good, qty: number): void {
@@ -1087,7 +1263,7 @@ export class Simulation {
       hashStock(h, b.reservedStock);
       hashStock(h, b.inputStock);
       hashStock(h, b.inputInbound);
-      h.u32(b.cycleCount).f32(b.serviceDebt);
+      h.u32(b.cycleCount).f32(b.serviceDebt).u8(b.locked ? 1 : 0);
     }
     for (const p of this.plots.values()) {
       h.u32(p.id).u32(p.x).u32(p.y).u8(p.w).u8(p.h).u8(p.level).u32(p.houseId).u32(p.householdId ?? 0);
@@ -1134,6 +1310,8 @@ function taskKindId(task: Person['task']): number {
       return 7;
     case 'farm':
       return 8;
+    case 'dig':
+      return 9;
   }
 }
 
@@ -1152,6 +1330,8 @@ function taskStageId(task: Person['task']): number {
       return task.stage === 'toSpot' ? 0 : task.stage === 'gathering' ? 1 : 2;
     case 'farm':
       return task.stage === 'toField' ? 0 : 1;
+    case 'dig':
+      return task.stage === 'toTile' ? 0 : 1;
     default:
       return 0;
   }

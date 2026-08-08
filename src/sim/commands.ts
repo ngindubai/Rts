@@ -4,6 +4,7 @@ import { RoadKind } from './world';
 import { RotationSlot } from '../data/cropsData';
 import { BackyardExtension } from '../data/economyData';
 import { Good } from '../data/goodsData';
+import { TrapKind, WallKind } from '../data/castleData';
 
 /**
  * All player input reaches the sim as commands stamped with the tick
@@ -30,6 +31,12 @@ export type Command =
   | { type: 'setTradeRule'; good: Good; mode: 'off' | 'import' | 'export'; min: number; max: number }
   | { type: 'upgradePlot'; plotId: number }
   | { type: 'unlockDev'; nodeId: string }
+  | { type: 'buildWalls'; kind: WallKind; tiles: Array<{ x: number; y: number }> }
+  | { type: 'demolishWalls'; tiles: Array<{ x: number; y: number }> }
+  | { type: 'crenellate'; tiles: Array<{ x: number; y: number }> }
+  | { type: 'designateMoat'; tiles: Array<{ x: number; y: number }> }
+  | { type: 'placeTrap'; kind: TrapKind; tiles: Array<{ x: number; y: number }> }
+  | { type: 'toggleGateLock'; buildingId: number }
   | { type: 'debugAddGood'; good: Good; qty: number }
   | { type: 'debugPaintTerrain'; x: number; y: number; terrain: Terrain }
   | { type: 'debugAdjustFertility'; x: number; y: number; crop: 'grain' | 'vegetable' | 'flax'; delta: number };

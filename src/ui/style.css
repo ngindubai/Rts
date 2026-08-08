@@ -275,16 +275,53 @@ body {
   bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px 10px;
   max-width: min(72vw, 980px);
+  padding: 8px 10px;
   background: linear-gradient(#3a3128, #2a241d);
   border: 2px solid #57493a;
   border-radius: 6px;
   z-index: 10;
+}
+
+.bm-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 7px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #57493a;
+}
+
+.bm-items {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+#buildmenu button.tab {
+  background: #372f26;
+  color: #b8a98c;
+  font-size: 12px;
+}
+
+#buildmenu button.tab.active {
+  background: #5c4e3c;
+  color: #f2e3bd;
+  border-color: #c9a566;
+}
+
+#paint-cost {
+  position: fixed;
+  bottom: 10px;
+  left: 12px;
+  padding: 7px 12px;
+  background: linear-gradient(#3a3128, #2a241d);
+  border: 2px solid #57493a;
+  border-radius: 6px;
+  color: #e8d8a0;
+  font-size: 14px;
+  display: none;
+  z-index: 11;
 }
 
 #buildmenu button,

@@ -3,6 +3,7 @@ import { BuildingType, BUILDING_DATA } from './data/buildingData';
 import { RoadKind } from './sim/world';
 import { Terrain, Deposit } from './sim/terrain';
 import { Good } from './data/goodsData';
+import { TrapKind, WallKind } from './data/castleData';
 
 /**
  * Scripted demo scenario for playtesting (?demo=1): draws roads and
@@ -58,7 +59,12 @@ export function startDemo(sim: Simulation): () => void {
   const staffed = new Set<number>();
   let fieldsPlaced = false;
   let routeOpened = false;
+  let castleBuilt = false;
   return () => {
+    if (!castleBuilt && sim.tick > 60) {
+      castleBuilt = true;
+      buildDemoCastle(sim, baseX, baseY);
+    }
     if (!routeOpened) {
       for (const b of sim.buildings.values()) {
         if (b.type === BuildingType.TradingPost && b.built) {
@@ -95,6 +101,47 @@ export function startDemo(sim: Simulation): () => void {
       }
     }
   };
+}
+
+/**
+ * A small stone circuit around the village core with a gatehouse on the
+ * main street, corner towers, a moat stretch and a killing pit, so the
+ * castle kit is visible at a glance in playtests.
+ */
+function buildDemoCastle(sim: Simulation, baseX: number, baseY: number): void {
+  sim.issue({ type: 'debugAddGood', good: Good.Stone, qty: 300 });
+  sim.issue({ type: 'debugAddGood', good: Good.Timber, qty: 200 });
+  sim.issue({ type: 'debugAddGood', good: Good.Pitch, qty: 20 });
+
+  const half = 9;
+  const left = baseX - half;
+  const right = baseX + half;
+  const top = baseY - half;
+  const bottom = baseY + half;
+  const ring: Array<{ x: number; y: number }> = [];
+  for (let x = left; x <= right; x++) ring.push({ x, y: top }, { x, y: bottom });
+  for (let y = top + 1; y < bottom; y++) ring.push({ x: left, y }, { x: right, y });
+
+  // The main street runs east along y = baseY + 4; leave a gate there.
+  const gateY = baseY + 4;
+  const gateTiles = ring.filter((t) => t.x === right && Math.abs(t.y - gateY) <= 1);
+  const wallTiles = ring.filter((t) => !gateTiles.some((g) => g.x === t.x && g.y === t.y));
+
+  sim.issue({ type: 'buildWalls', kind: WallKind.Stone, tiles: wallTiles });
+  sim.issue({ type: 'crenellate', tiles: wallTiles });
+  sim.issue({ type: 'placeBuilding', building: BuildingType.SmallGatehouse, x: right, y: gateY - 1 });
+
+  // Corner towers just inside the circuit.
+  sim.issue({ type: 'placeBuilding', building: BuildingType.RoundTower, x: left + 1, y: top + 1 });
+  sim.issue({ type: 'placeBuilding', building: BuildingType.SquareTower, x: right - 3, y: top + 1 });
+  sim.issue({ type: 'placeBuilding', building: BuildingType.DefenceTurret, x: left + 1, y: bottom - 2 });
+
+  // Stairs up to the wall walk, a moat stretch and a hidden pit.
+  sim.issue({ type: 'buildWalls', kind: WallKind.Stairs, tiles: [{ x: left + 1, y: baseY }] });
+  const moat: Array<{ x: number; y: number }> = [];
+  for (let y = top + 2; y <= top + 8; y++) moat.push({ x: left - 2, y });
+  sim.issue({ type: 'designateMoat', tiles: moat });
+  sim.issue({ type: 'placeTrap', kind: TrapKind.KillingPit, tiles: [{ x: right + 2, y: gateY }] });
 }
 
 function nearestTerrain(sim: Simulation, terrain: Terrain): { x: number; y: number } | null {

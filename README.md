@@ -27,9 +27,13 @@ URL parameters for quick testing until the skirmish setup screen lands: `?seed=m
 | Right click / Escape | Cancel placement mode; clear selection |
 | Space | Pause / resume |
 | 1, 2, 3 | Game speed 1x, 2x, 5x |
+| Q, W, E, R, T | Build menu categories (Ground, Food, Industry, Town, Castle) |
 | O | Cycle fertility overlays (grain, vegetable, flax) |
+| C | Cycle coverage overlays (market, well, faith, tavern) |
 
-The build menu sits bottom centre: roads, cobbles, burgage plots, storage and the five extraction buildings (woodcutter camp, quarry, iron mine, gold mine, pitch rig). Production buildings need a family assigned from their panel. Add `&demo=1` to the URL for a scripted opening village.
+The build menu sits bottom centre with five categories: **Ground** (roads, cobbles, burgage plots, fields, storage), **Food** (farmhouse, mill, bakery, forager, fisher, hunter, pigsty, dairy, pasture, hitching post), **Industry** (woodcutter, quarry, mines, pitch rig, sawpit, splitting block, kiln, tannery, weaver, tailor, cobbler, malthouse, brewery), **Town** (tavern, well, chapel, church, market square, trading post) and **Castle** (walls, stairs, gates, crenellations, moats, traps, towers, gatehouses, braziers).
+
+Production and processing buildings need a family assigned from their panel. Click the approval figure for the settlement breakdown and tax sliders, the settlement name for the development tree, and the ledgers for the trade route manager. Add `&demo=1` to the URL for a scripted village with a castle.
 
 ## Project layout
 

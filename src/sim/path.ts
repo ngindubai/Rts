@@ -28,8 +28,14 @@ function tileCostMult(world: World, idx: number): number {
   return mult;
 }
 
-function walkable(world: World, x: number, y: number): boolean {
-  return world.inBounds(x, y) && world.isWalkable(x, y);
+export interface PathOptions {
+  /** Hostile agents cannot pass gates and are barred by all walls. */
+  hostile?: boolean;
+}
+
+function walkable(world: World, x: number, y: number, hostile: boolean): boolean {
+  if (!world.inBounds(x, y)) return false;
+  return hostile ? world.isWalkableHostile(x, y) : world.isWalkable(x, y);
 }
 
 class MinHeap {
@@ -90,8 +96,9 @@ function octile(dx: number, dy: number): number {
  * Finds a path between tile centres, or null when unreachable. The
  * result excludes the start tile and includes the target.
  */
-export function findPath(world: World, sx: number, sy: number, tx: number, ty: number): PathNode[] | null {
-  if (!walkable(world, tx, ty)) return null;
+export function findPath(world: World, sx: number, sy: number, tx: number, ty: number, opts?: PathOptions): PathNode[] | null {
+  const hostile = opts?.hostile ?? false;
+  if (!walkable(world, tx, ty, hostile)) return null;
   if (sx === tx && sy === ty) return [];
   const w = world.width;
   const startIdx = sy * w + sx;
@@ -126,8 +133,8 @@ export function findPath(world: World, sx: number, sy: number, tx: number, ty: n
         if (dx === 0 && dy === 0) continue;
         const nx = cx + dx;
         const ny = cy + dy;
-        if (!walkable(world, nx, ny)) continue;
-        if (dx !== 0 && dy !== 0 && (!walkable(world, cx + dx, cy) || !walkable(world, cx, cy + dy))) continue;
+        if (!walkable(world, nx, ny, hostile)) continue;
+        if (dx !== 0 && dy !== 0 && (!walkable(world, cx + dx, cy, hostile) || !walkable(world, cx, cy + dy, hostile))) continue;
         const nIdx = ny * w + nx;
         const stepBase = dx !== 0 && dy !== 0 ? DIAGONAL : STRAIGHT;
         const tentative = g + stepBase * tileCostMult(world, nIdx);
@@ -147,13 +154,23 @@ export function findPath(world: World, sx: number, sy: number, tx: number, ty: n
  * Walkable tiles ringing a building footprint, nearest to (fromX,
  * fromY) first. Used to path "to" a building.
  */
-export function adjacentTiles(world: World, x: number, y: number, w: number, h: number, fromX: number, fromY: number): PathNode[] {
+export function adjacentTiles(
+  world: World,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fromX: number,
+  fromY: number,
+  opts?: PathOptions,
+): PathNode[] {
+  const hostile = opts?.hostile ?? false;
   const result: PathNode[] = [];
   for (let ty = y - 1; ty <= y + h; ty++) {
     for (let tx = x - 1; tx <= x + w; tx++) {
       const onEdge = tx === x - 1 || tx === x + w || ty === y - 1 || ty === y + h;
       if (!onEdge) continue;
-      if (walkable(world, tx, ty)) result.push({ x: tx, y: ty });
+      if (walkable(world, tx, ty, hostile)) result.push({ x: tx, y: ty });
     }
   }
   result.sort((a, b) => {

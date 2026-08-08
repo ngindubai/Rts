@@ -11,6 +11,17 @@ import { CROPS, Crop } from '../data/cropsData';
 import { ploughTicksNeeded } from '../sim/systems/farming';
 import { tileHash } from '../sim/rng';
 
+/** Castle structures stand well above the roofline of a house. */
+const TOWER_HEIGHTS: Partial<Record<BuildingType, number>> = {
+  [BuildingType.LookoutTower]: 46,
+  [BuildingType.DefenceTurret]: 40,
+  [BuildingType.SquareTower]: 58,
+  [BuildingType.RoundTower]: 64,
+  [BuildingType.SmallGatehouse]: 34,
+  [BuildingType.LargeGatehouse]: 42,
+  [BuildingType.Brazier]: 10,
+};
+
 /**
  * Placeholder-quality building and villager rendering: layered iso
  * shapes with baked shading, replaced by the sprite pipeline in the art
@@ -28,6 +39,7 @@ export class EntityRenderer {
   private fieldSprites = new Map<number, { g: Graphics; stateKey: string }>();
 
   constructor(private readonly sim: Simulation) {
+    this.buildingLayer.sortableChildren = true;
     this.container.addChild(this.fieldLayer);
     this.container.addChild(this.plotLayer);
     this.container.addChild(this.buildingLayer);
@@ -190,6 +202,9 @@ export class EntityRenderer {
       let sprite = this.buildingSprites.get(b.id);
       if (!sprite) {
         sprite = { g: new Graphics(), stateKey: '' };
+        // Depth sort by the footprint's far corner so tall towers
+        // occlude what stands behind them, not in front.
+        sprite.g.zIndex = b.x + b.w + (b.y + b.h);
         this.buildingSprites.set(b.id, sprite);
         this.buildingLayer.addChild(sprite.g);
       }
@@ -242,6 +257,9 @@ export class EntityRenderer {
     let height = 14 + Math.min(b.w, b.h) * 3;
     let bodyColour = def.colour;
     let roofColour = def.roofColour;
+    if (def.kind === 'castle') {
+      height = TOWER_HEIGHTS[b.type] ?? height;
+    }
     if (b.type === BuildingType.House) {
       if (level >= 2) {
         height += 6;
@@ -281,6 +299,29 @@ export class EntityRenderer {
       .lineTo(t3.x, t3.y)
       .closePath()
       .stroke({ color: scaleColour(roofT, 0.7), width: 1.5 });
+
+    if (def.kind === 'castle' && b.type !== BuildingType.Brazier) {
+      // Battlements around the tower or gatehouse top.
+      const merlons: Array<{ x: number; y: number }> = [];
+      const steps = Math.max(2, b.w);
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        merlons.push({ x: t1.x + (t2.x - t1.x) * t, y: t1.y + (t2.y - t1.y) * t });
+        merlons.push({ x: t3.x + (t2.x - t3.x) * t, y: t3.y + (t2.y - t3.y) * t });
+      }
+      for (const m of merlons) g.rect(m.x - 3, m.y - 7, 6, 7).fill(scaleColour(roofT, 1.15));
+      // Arrow slits down the visible faces.
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        const lx = t3.x + (t2.x - t3.x) * t;
+        const ly = t3.y + (t2.y - t3.y) * t;
+        g.rect(lx - 1.5, ly + height * 0.35, 3, 8).fill(0x2e2a24);
+      }
+    }
+    if (b.type === BuildingType.Brazier) {
+      g.circle(t0.x + HALF_W * 0.5, t0.y + HALF_H * 0.5 - 3, 5).fill(0xd06828);
+      g.circle(t0.x + HALF_W * 0.5, t0.y + HALF_H * 0.5 - 6, 3).fill(0xf0b040);
+    }
 
     // Stored goods markers on storage and production buffers.
     let slot = 0;

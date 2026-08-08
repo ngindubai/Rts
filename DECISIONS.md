@@ -66,3 +66,14 @@ Working log of choices the design bible leaves open, with rationale. Newest entr
 - **Robbery takes everything.** A bandit reaching a laden caravan takes the entire cargo: export goods vanish before payment, import coin is already spent. Partial robbery added nothing but bookkeeping.
 - **Raids cannot be fought yet.** Bandit camps raid storage and caravans from M4, but razing them and fighting raiders arrives with soldiers in M6/M7. Until then walls (M5) and placement are the defence, exactly the pressure the design wants bandits to teach. Fear from raids decays like grief.
 - **Import money is committed at departure.** An import caravan pays the fair up front; if the caravan cannot path it refunds, if robbed the coin is gone.
+
+## M5
+
+- **Walls are a tile layer, towers are buildings.** Wall pieces (palisade, stone, high stone, stairs, wooden gate) live in per-tile arrays painted by drag, while towers and gatehouses are buildings with footprints and hit points. Tile walls make free-form circuits cheap to draw and to path around; footprint buildings give towers a place to mount engines and crews in M6 and M7.
+- **Castle works pay instantly and rise at once.** Defensive buildings deduct materials from storage at the order and stand complete, rather than queueing haulage and construction. Under siege, waiting on a hauler to finish a gatehouse would be miserable; the design bible calls castle building "the star of war", which argues for snappy.
+- **Two walkability views.** `isWalkable` is the friendly view (gates pass while unbarred); `isWalkableHostile` bars every wall and gate. Pathfinding takes a `hostile` flag, so one A* serves villagers, carts, raiders and later armies. Barring a gate shuts out friend and foe alike.
+- **Wall tops are deferred to M6.** Wall pieces record `hasTop` and stairs exist, but the second walkable layer only matters once units can garrison; building it now would be untested scaffolding. The data is in place for M6 to consume.
+- **Moats are dug by general labour.** Designating moat tiles creates dig jobs in the ordinary job queue at construction priority. Tiles pass through a `BeingDug` state so two labourers never claim the same ditch. Filling moats in is an attacker's job, arriving with sieges in M7.
+- **Killing pits fire immediately, pitch ditches wait.** Pits are hidden, single-use, and already claim any raider who steps on one. Pitch ditches place and render but need a brazier's flame, which needs archers, so their ignition lands in M7 with the rest of fire.
+- **Build menu categories.** The flat button list outgrew the screen at twenty-five entries and would have hit forty with the castle kit, so the menu now has five tabs (Ground, Food, Industry, Town, Castle) on Q W E R T, with a live cost readout for drag-painted works.
+- **Depth-sorted buildings.** Tall towers made the unsorted building layer show its seams, so building sprites now z-sort by their footprint's far corner.

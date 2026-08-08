@@ -6,6 +6,7 @@ import { PROCESSOR_INPUT_CYCLES } from '../../data/economyData';
 import { Season } from '../calendar';
 import { Terrain } from '../terrain';
 import { findFieldNeedingWork } from './people';
+import { MoatState } from '../../data/castleData';
 
 /**
  * Keeps assigned families working their buildings. Production and
@@ -234,6 +235,22 @@ function findBestJob(sim: Simulation, person: Person): JobOption | null {
         },
       });
     }
+  }
+
+  // Digging the moat, a designated tile at a time.
+  for (const idx of sim.designatedMoatTiles()) {
+    const tx = idx % sim.world.width;
+    const ty = (idx / sim.world.width) | 0;
+    consider({
+      priority: 2,
+      distance: Math.abs(px - tx) + Math.abs(py - ty),
+      start: (p) => {
+        sim.world.moat[idx] = MoatState.BeingDug;
+        p.task = { kind: 'dig', tileIdx: idx, stage: 'toTile', workTicks: 0 };
+        p.path = null;
+        p.pathIdx = 0;
+      },
+    });
   }
 
   // All hands to the harvest: general labour joins ripe fields.

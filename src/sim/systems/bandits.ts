@@ -12,6 +12,7 @@ import {
 import { FEAR_PER_RAID, FEAR_CAP } from '../../data/tradeData';
 import { TICKS_PER_SECOND, TICKS_PER_SEASON } from '../../data/config';
 import { findPath, adjacentTiles } from '../path';
+import { TrapKind } from '../../data/castleData';
 
 /**
  * Bandit camps send small raiding parties at the village's stores and
@@ -102,7 +103,7 @@ function updateBandit(sim: Simulation, bandit: Bandit): void {
         }
         // Chase: re-path towards the caravan's current tile.
         if (!bandit.path || bandit.pathIdx >= bandit.path.length || sim.tick % 40 === 0) {
-          const path = findPath(sim.world, Math.round(bandit.x), Math.round(bandit.y), Math.round(caravan.x), Math.round(caravan.y));
+          const path = findPath(sim.world, Math.round(bandit.x), Math.round(bandit.y), Math.round(caravan.x), Math.round(caravan.y), { hostile: true });
           if (!path) {
             bandit.targetCaravanId = null;
             return;
@@ -110,7 +111,7 @@ function updateBandit(sim: Simulation, bandit: Bandit): void {
           bandit.path = path;
           bandit.pathIdx = 0;
         }
-        moveBandit(bandit);
+        moveBandit(sim, bandit);
         if (Math.hypot(caravan.x - bandit.x, caravan.y - bandit.y) < 1.2) {
           // Robbery: the whole cargo is lost.
           caravan.robbed = true;
@@ -133,10 +134,10 @@ function updateBandit(sim: Simulation, bandit: Bandit): void {
           bandit.workTicks = 3 * TICKS_PER_SECOND;
           return;
         }
-        const candidates = adjacentTiles(sim.world, building.x, building.y, building.w, building.h, Math.round(bandit.x), Math.round(bandit.y));
+        const candidates = adjacentTiles(sim.world, building.x, building.y, building.w, building.h, Math.round(bandit.x), Math.round(bandit.y), { hostile: true });
         let found = false;
         for (let i = 0; i < Math.min(4, candidates.length); i++) {
-          const path = findPath(sim.world, Math.round(bandit.x), Math.round(bandit.y), candidates[i].x, candidates[i].y);
+          const path = findPath(sim.world, Math.round(bandit.x), Math.round(bandit.y), candidates[i].x, candidates[i].y, { hostile: true });
           if (path) {
             bandit.path = path;
             bandit.pathIdx = 0;
@@ -149,7 +150,7 @@ function updateBandit(sim: Simulation, bandit: Bandit): void {
           return;
         }
       }
-      moveBandit(bandit);
+      moveBandit(sim, bandit);
       if (bandit.pathIdx >= (bandit.path?.length ?? 0) && isAdjacent(bandit, building.x, building.y, building.w, building.h)) {
         bandit.state = 'stealing';
         bandit.workTicks = 3 * TICKS_PER_SECOND;
@@ -178,13 +179,13 @@ function updateBandit(sim: Simulation, bandit: Bandit): void {
       return;
     }
     case 'fleeing': {
-      if (moveBandit(bandit)) {
+      if (moveBandit(sim, bandit)) {
         sim.bandits.delete(bandit.id);
       }
       return;
     }
     case 'roaming': {
-      if (moveBandit(bandit)) sim.bandits.delete(bandit.id);
+      if (moveBandit(sim, bandit)) sim.bandits.delete(bandit.id);
       return;
     }
   }
@@ -194,7 +195,7 @@ function flee(sim: Simulation, bandit: Bandit): void {
   const camp = sim.banditCamps.get(bandit.campId);
   const home = camp ? { x: camp.x, y: camp.y } : { x: 1, y: 1 };
   const spot = sim.findWalkableNear(home.x, home.y);
-  const path = findPath(sim.world, Math.round(bandit.x), Math.round(bandit.y), spot.x, spot.y);
+  const path = findPath(sim.world, Math.round(bandit.x), Math.round(bandit.y), spot.x, spot.y, { hostile: true });
   if (!path) {
     sim.bandits.delete(bandit.id);
     return;
@@ -210,7 +211,7 @@ function isAdjacent(bandit: Bandit, x: number, y: number, w: number, h: number):
   return px >= x - 1 && px <= x + w && py >= y - 1 && py <= y + h;
 }
 
-function moveBandit(bandit: Bandit): boolean {
+function moveBandit(sim: Simulation, bandit: Bandit): boolean {
   if (!bandit.path || bandit.pathIdx >= bandit.path.length) return true;
   let budget = BANDIT_SPEED / TICKS_PER_SECOND;
   while (budget > 0 && bandit.pathIdx < bandit.path.length) {
@@ -223,6 +224,14 @@ function moveBandit(bandit: Bandit): boolean {
       bandit.y = node.y;
       budget -= dist;
       bandit.pathIdx++;
+      // Hidden killing pits claim unwary raiders.
+      const idx = sim.world.idx(node.x, node.y);
+      if (sim.world.traps[idx] === TrapKind.KillingPit) {
+        sim.world.traps[idx] = TrapKind.None;
+        sim.world.markChanged(idx);
+        sim.bandits.delete(bandit.id);
+        return false;
+      }
     } else {
       bandit.x += (dx / dist) * budget;
       bandit.y += (dy / dist) * budget;

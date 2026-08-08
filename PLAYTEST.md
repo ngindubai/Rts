@@ -80,3 +80,19 @@ Noted for later, not fixed now:
 
 - Caravans vanish at the map edge rather than at a defined fair road; map templates could mark an exit point for flavour.
 - Fear and grief stack invisibly for the player; the approval panel shows them but a raid banner would sell the moment.
+
+## M5
+
+Playtested via the demo, which now raises a crenellated stone circuit with a gatehouse on the main street, corner towers, a moat stretch and a killing pit, plus the castle suite (wall costs, crenellation rules, gate passage both ways, an airtight ring, moat digging, pit kills, refusal without materials).
+
+Findings, worst first:
+
+1. **Towers rendered as flat slabs.** Castle buildings inherited the house height formula, so a round tower stood no taller than a bakery and the circuit read as a fence around sheds. Fixed with per-type tower heights (34 to 64 pixels), battlements around the top and arrow slits down the faces.
+2. **Tall buildings drew through each other.** The unsorted building layer let a tower behind a house paint over it. Fixed by depth-sorting building sprites on their footprint's far corner.
+3. **The build menu could not hold the castle kit.** Fixed with category tabs (Q W E R T) and a live cost readout for drag-painted works.
+
+Noted for later, not fixed now:
+
+- Demo tower placements silently fail when ground is unsuitable, so the scripted castle sometimes shows two towers instead of three. Player-facing placement shows a red ghost, so this is a demo-script gap, not a UX one.
+- Wall segments do not yet join into corner pieces; each tile draws its own block. Fine at this fidelity, worth a connectivity-aware sprite set in the M9 art pass.
+- Nothing can breach a wall yet, so a full circuit makes the village invulnerable to bandits. Correct for M5; sieges arrive in M7.
