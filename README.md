@@ -22,9 +22,14 @@ URL parameters for quick testing until the skirmish setup screen lands: `?seed=m
 | Arrow keys / mouse at screen edge | Scroll the camera |
 | Middle mouse drag | Pan the camera |
 | Mouse wheel | Zoom (three steps) |
+| Left click | Select a building or villager; confirm placement |
+| Left drag | Paint roads; drag out a burgage plot |
+| Right click / Escape | Cancel placement mode; clear selection |
 | Space | Pause / resume |
 | 1, 2, 3 | Game speed 1x, 2x, 5x |
 | O | Cycle fertility overlays (grain, vegetable, flax) |
+
+The build menu sits bottom centre: roads, cobbles, burgage plots, storage and the five extraction buildings (woodcutter camp, quarry, iron mine, gold mine, pitch rig). Production buildings need a family assigned from their panel. Add `&demo=1` to the URL for a scripted opening village.
 
 ## Project layout
 

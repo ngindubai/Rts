@@ -5,12 +5,17 @@ import { GAME_SPEEDS, TICK_MS, DEFAULT_MAP_SIZE, SUPPORTED_MAP_SIZES } from './d
 import { DEFAULT_TEMPLATE, MAP_TEMPLATES } from './data/mapTemplates';
 import { Camera } from './render/camera';
 import { OVERLAY_MODES, TerrainRenderer } from './render/terrainRenderer';
+import { EntityRenderer } from './render/entityRenderer';
 import { TopBar } from './ui/topbar';
+import { BuildMenu } from './ui/buildMenu';
+import { SelectionPanel } from './ui/selectionPanel';
+import { InputController } from './ui/inputController';
 import { tileToScreen } from './render/iso';
+import { startDemo } from './demo';
 
 async function boot(): Promise<void> {
   // Quick URL parameters for testing until the skirmish setup screen
-  // lands in M9: ?seed=...&template=...&size=...
+  // lands in M9: ?seed=...&template=...&size=...&demo=1
   const params = new URLSearchParams(window.location.search);
   const seed = params.get('seed') ?? 'crownhold';
   const templateId = params.get('template') && MAP_TEMPLATES[params.get('template')!] ? params.get('template')! : DEFAULT_TEMPLATE;
@@ -18,6 +23,7 @@ async function boot(): Promise<void> {
   const mapSize = (SUPPORTED_MAP_SIZES as readonly number[]).includes(sizeParam) ? sizeParam : DEFAULT_MAP_SIZE;
 
   const sim = new Simulation({ seed, templateId, mapSize, startSeason: Season.Spring });
+  const demoDriver = params.get('demo') === '1' ? startDemo(sim) : null;
 
   const app = new Application();
   await app.init({
@@ -34,11 +40,19 @@ async function boot(): Promise<void> {
   const terrain = new TerrainRenderer(sim.world);
   worldLayer.addChild(terrain.container);
 
+  const entities = new EntityRenderer(sim);
+  worldLayer.addChild(entities.container);
+
   const camera = new Camera(worldLayer, app.canvas);
   const startScreen = tileToScreen(sim.startX, sim.startY);
   camera.centreOn(startScreen.x, startScreen.y);
 
+  const input = new InputController(sim, camera, app.canvas);
+  worldLayer.addChild(input.preview);
+
   const topBar = new TopBar();
+  new BuildMenu(input);
+  const selectionPanel = new SelectionPanel(sim, input);
 
   let speedIndex = 1;
   let pausedIndex = 1; // speed to restore when unpausing
@@ -65,7 +79,7 @@ async function boot(): Promise<void> {
   });
 
   // Populate the top bar before the first frame renders.
-  topBar.update(sim.calendar, GAME_SPEEDS[speedIndex], terrain.overlay);
+  topBar.update(sim, sim.calendar, GAME_SPEEDS[speedIndex], terrain.overlay);
 
   // Fixed-timestep sim loop with capped catch-up so a background tab
   // does not spiral when refocused.
@@ -79,6 +93,7 @@ async function boot(): Promise<void> {
       sim.step();
       accumulator -= TICK_MS;
     }
+    demoDriver?.();
 
     camera.update(ticker.deltaMS / 1000);
 
@@ -86,7 +101,12 @@ async function boot(): Promise<void> {
     const halfH = window.innerHeight / 2 / camera.zoom;
     terrain.update(sim.calendar.season, camera.x - halfW, camera.y - halfH, camera.x + halfW, camera.y + halfH);
 
-    topBar.update(sim.calendar, GAME_SPEEDS[speedIndex], terrain.overlay);
+    const alpha = speed === 0 ? 1 : Math.min(1, accumulator / TICK_MS);
+    entities.update(alpha);
+    input.updatePreview();
+
+    topBar.update(sim, sim.calendar, GAME_SPEEDS[speedIndex], terrain.overlay);
+    selectionPanel.update();
   });
 }
 

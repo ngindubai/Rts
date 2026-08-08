@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import { World } from '../sim/world';
+import { RoadKind, World } from '../sim/world';
 import { Deposit, Terrain } from '../sim/terrain';
 import { Season } from '../sim/calendar';
 import { DEPOSIT_COLOURS, fertilityColour, scaleColour, terrainColour } from '../data/palettes';
@@ -38,15 +38,27 @@ export class TerrainRenderer {
     }
   }
 
-  /** Redraws chunks if the season or overlay changed, then culls. */
+  /** Redraws chunks if the season, overlay or any tile changed, then culls. */
   update(season: Season, viewLeft: number, viewTop: number, viewRight: number, viewBottom: number): void {
     if (season !== this.drawnSeason || this.overlay !== this.drawnOverlay) {
       this.drawnSeason = season;
       this.drawnOverlay = this.overlay;
+      this.world.changedTiles.length = 0;
       for (let cy = 0; cy < this.chunksY; cy++) {
         for (let cx = 0; cx < this.chunksX; cx++) {
           this.drawChunk(this.chunks[cy * this.chunksX + cx], cx, cy, season);
         }
+      }
+    } else if (this.world.changedTiles.length > 0) {
+      const dirty = new Set<number>();
+      for (const idx of this.world.changedTiles) {
+        const cx = ((idx % this.world.width) / CHUNK) | 0;
+        const cy = (idx / this.world.width / CHUNK) | 0;
+        dirty.add(cy * this.chunksX + cx);
+      }
+      this.world.changedTiles.length = 0;
+      for (const c of dirty) {
+        this.drawChunk(this.chunks[c], c % this.chunksX, (c / this.chunksX) | 0, season);
       }
     }
     this.cull(viewLeft, viewTop, viewRight, viewBottom);
@@ -109,6 +121,24 @@ export class TerrainRenderer {
           .lineTo(sx - HALF_W, sy)
           .closePath()
           .fill(colour);
+
+        const road = this.world.roads[i] as RoadKind;
+        if (road !== RoadKind.None) {
+          // Full-tile fill so streets read as continuous, with a hint
+          // of the ground colour kept at the tile rim.
+          const roadColour = road === RoadKind.Dirt ? 0xa58a5f : 0x9aa0a8;
+          g.moveTo(sx, sy - HALF_H)
+            .lineTo(sx + HALF_W, sy)
+            .lineTo(sx, sy + HALF_H)
+            .lineTo(sx - HALF_W, sy)
+            .closePath()
+            .fill(scaleColour(roadColour, jitter));
+          if (road === RoadKind.Cobbled) {
+            g.circle(sx - 8, sy - 2, 1.5).fill(0x81868e);
+            g.circle(sx + 6, sy + 3, 1.5).fill(0x81868e);
+            g.circle(sx + 2, sy - 5, 1.5).fill(0x81868e);
+          }
+        }
 
         const dep = this.world.deposit[i] as Deposit;
         if (dep !== Deposit.None) {

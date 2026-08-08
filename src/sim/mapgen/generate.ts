@@ -4,6 +4,7 @@ import { Deposit, Terrain } from '../terrain';
 import { fbm } from './noise';
 import { MAP_TEMPLATES, MapTemplateDef } from '../../data/mapTemplates';
 import { MAPGEN_MAX_ATTEMPTS } from '../../data/config';
+import { DEPOSIT_TILE_AMOUNT } from '../../data/economyData';
 import { TERRAIN_DATA } from '../../data/terrainData';
 
 export interface MapGenResult {
@@ -298,6 +299,7 @@ function placeDeposits(world: World, t: MapTemplateDef, rng: Rng): void {
       (i) => {
         world.terrain[i] = Terrain.DryEarth;
         world.deposit[i] = deposit;
+        world.depositAmount[i] = DEPOSIT_TILE_AMOUNT;
         world.trees[i] = 0;
       },
       // Prefer sites near rock so mining districts cluster naturally.
@@ -572,6 +574,7 @@ function forcePlaceMissing(world: World, startX: number, startY: number, rng: Rn
           const i = world.idx(x + dx, y + dy);
           world.terrain[i] = Terrain.DryEarth;
           world.deposit[i] = deposit;
+          world.depositAmount[i] = DEPOSIT_TILE_AMOUNT;
           world.trees[i] = 0;
         }
       }

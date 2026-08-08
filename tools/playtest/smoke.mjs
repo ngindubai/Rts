@@ -35,6 +35,20 @@ for (const template of templates) {
   console.log(`${template}: calendar="${calendar}"`);
 }
 
+// Demo scenario: roads, plots, camp and quarry via scripted commands.
+await page.goto(`${baseUrl}/?seed=smoke&template=riverValley&demo=1`, { waitUntil: 'networkidle' });
+await page.waitForFunction(() => (document.getElementById('tb-calendar')?.textContent ?? '') !== '', undefined, {
+  timeout: 30000,
+});
+await page.keyboard.press('3');
+await page.waitForTimeout(1000);
+await page.screenshot({ path: `${outDir}/demo-early.png` });
+await page.waitForTimeout(20000); // ~100 sim seconds at 5x
+await page.keyboard.press('1');
+await page.screenshot({ path: `${outDir}/demo-late.png` });
+console.log('demo goods:', await page.textContent('#tb-goods'));
+console.log('demo families:', await page.textContent('#tb-families'));
+
 // Overlay cycle and speed keys on the last loaded template.
 await page.keyboard.press('o');
 await page.waitForTimeout(400);
