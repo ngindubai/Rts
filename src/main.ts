@@ -13,11 +13,13 @@ import { BuildMenu } from './ui/buildMenu';
 import { SelectionPanel } from './ui/selectionPanel';
 import { Panels } from './ui/panels';
 import { TradePanel } from './ui/tradePanel';
+import { TauntBar } from './ui/tauntBar';
 import { ArmyPanel } from './ui/armyPanel';
 import { UnitRenderer } from './render/unitRenderer';
 import { InputController } from './ui/inputController';
 import { tileToScreen } from './render/iso';
 import { startDemo } from './demo';
+import { BEHAVIOURS, Behaviour, DIFFICULTIES, Difficulty, PERSONALITIES } from './data/aiData';
 
 async function boot(): Promise<void> {
   // Quick URL parameters for testing until the skirmish setup screen
@@ -29,6 +31,25 @@ async function boot(): Promise<void> {
   const mapSize = (SUPPORTED_MAP_SIZES as readonly number[]).includes(sizeParam) ? sizeParam : DEFAULT_MAP_SIZE;
 
   const sim = new Simulation({ seed, templateId, mapSize, startSeason: Season.Spring });
+  sim.spawnPlayerLord();
+
+  // Rival lords, until the skirmish setup screen lands in M9:
+  // ?lords=jackal:hard:aggressive,marshal  (difficulty and behaviour
+  // are optional and default to normal and balanced).
+  const lordsParam = params.get('lords');
+  if (lordsParam) {
+    const setups = lordsParam
+      .split(',')
+      .map((entry) => entry.split(':'))
+      .filter((parts) => PERSONALITIES[parts[0]] !== undefined)
+      .map((parts) => ({
+        personalityId: parts[0],
+        difficulty: (DIFFICULTIES[parts[1] as Difficulty] ? parts[1] : 'normal') as Difficulty,
+        behaviour: (BEHAVIOURS[parts[2] as Behaviour] ? parts[2] : 'balanced') as Behaviour,
+      }));
+    if (setups.length > 0) sim.setupLords(setups);
+  }
+
   const demoDriver = params.get('demo') === '1' ? startDemo(sim) : null;
 
   const app = new Application();
@@ -67,6 +88,7 @@ async function boot(): Promise<void> {
 
   const panels = new Panels(sim);
   const tradePanel = new TradePanel(sim);
+  const tauntBar = new TauntBar(sim);
   const armyPanel = new ArmyPanel(sim, input);
   const closeOthers = () => {
     tradePanel.open = false;
@@ -179,6 +201,7 @@ async function boot(): Promise<void> {
     selectionPanel.update();
     panels.update();
     tradePanel.update();
+    tauntBar.update();
     armyPanel.update();
     buildMenu.update();
   });

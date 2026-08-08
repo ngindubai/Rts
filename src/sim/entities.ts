@@ -90,6 +90,8 @@ export interface Household {
 export interface Building {
   id: number;
   type: BuildingType;
+  /** Owning lord: 0 is the player, 1+ are AI lords. */
+  faction: number;
   x: number;
   y: number;
   w: number;

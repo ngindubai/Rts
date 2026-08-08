@@ -62,6 +62,8 @@ import { Fire, Ladder, PitchFire, SiegeEngine, Tunnel } from './entities';
 import { ENGINES, EngineType, GATE_CAPTURE_SECONDS, LADDER_PLACE_SECONDS, TUNNEL_DIG_SECONDS } from '../data/siegeData';
 import { canBuildEngine, engineCost, updateSiege } from './systems/siege';
 import { igniteBuilding, ignitePitchFrom, updateFire } from './systems/fire';
+import { greetIfDue, updateAi, AiSetup, Lord } from '../ai/lord';
+import { AI_START, BEHAVIOURS, DIFFICULTIES, PERSONALITIES, PERSONALITY_LIST } from '../data/aiData';
 
 export interface SimConfig {
   seed: number | string;
@@ -137,6 +139,19 @@ export class Simulation {
   wageDebt = 0;
   /** Losses this game, for the defeat and victory screens. */
   unitsLost = 0;
+  /** Every soldier of every faction who has fallen, for the harness. */
+  totalUnitDeaths = 0;
+
+  /** The rival lords, keyed by faction. */
+  lords = new Map<number, Lord>();
+  /** False once the player's Lord has fallen. */
+  playerAlive = true;
+  /** Recent taunts, newest last, for the advisor bar. */
+  taunts: Array<{ who: string; line: string; tick: number }> = [];
+  /** Faction that has won, or null while the war goes on. */
+  winner: number | null = null;
+  /** How many lords, player included, started the war. */
+  contenders = 0;
 
   /** Siege works: engines, ladders, tunnels and everything alight. */
   siegeEngines = new Map<number, SiegeEngine>();
@@ -160,6 +175,7 @@ export class Simulation {
   private nextCampId = 1;
   private nextUnitId = 1;
   private nextProjectileId = 1;
+  playerLordId: number | null = null;
   private nextEngineId = 1;
   private nextLadderId = 1;
   private nextTunnelId = 1;
@@ -258,6 +274,145 @@ export class Simulation {
     updateCombat(this);
     updateSiege(this);
     updateFire(this);
+    updateAi(this);
+    this.checkVictory();
+  }
+
+  /**
+   * Sets up the rival lords for a skirmish. Called once after
+   * construction; each lord is given a home well away from the player
+   * and from its neighbours.
+   */
+  setupLords(setups: AiSetup[]): void {
+    const rng = this.rng.child('lord-homes');
+    const taken: Array<{ x: number; y: number }> = [{ x: this.startX, y: this.startY }];
+    const minGap = Math.max(30, Math.floor(this.world.width * 0.22));
+    for (let i = 0; i < setups.length; i++) {
+      const setup = setups[i];
+      const faction = i + 1;
+      let home: { x: number; y: number } | null = null;
+      for (let tries = 0; tries < 400 && !home; tries++) {
+        const angle = (i / setups.length) * Math.PI * 2 + rng.float(-0.4, 0.4);
+        const spread = 0.24 + rng.float(0, 0.14);
+        const radius = Math.min(this.world.width, this.world.height) * spread + tries * 0.4;
+        const x = Math.round(this.world.width / 2 + Math.cos(angle) * radius);
+        const y = Math.round(this.world.height / 2 + Math.sin(angle) * radius);
+        if (!this.hasBuildableRoom(x, y, 14)) continue;
+        if (taken.some((t) => Math.hypot(t.x - x, t.y - y) < minGap - tries * 0.15)) continue;
+        home = { x, y };
+      }
+      if (!home) home = this.findWalkableNear(rng.range(20, this.world.width - 20), rng.range(20, this.world.height - 20));
+      taken.push(home);
+
+      const p = PERSONALITIES[setup.personalityId] ?? PERSONALITIES[PERSONALITY_LIST[i % PERSONALITY_LIST.length]];
+      const handicap = DIFFICULTIES[setup.difficulty].income;
+      const lord: Lord = {
+        faction,
+        personalityId: p.id,
+        difficulty: setup.difficulty,
+        behaviour: setup.behaviour,
+        alive: true,
+        hx: home.x,
+        hy: home.y,
+        lordUnitId: null,
+        gold: AI_START.gold * handicap,
+        timber: AI_START.timber * handicap,
+        stone: AI_START.stone * handicap,
+        food: AI_START.food * handicap,
+        phase: 'develop',
+        buildStep: 0,
+        plannedWalls: [],
+        ticksToAttack: Math.round(p.firstAttackSeconds * BEHAVIOURS[setup.behaviour].attackInterval * TICKS_PER_SECOND),
+        waveStartStrength: 0,
+        attacking: false,
+        targetFaction: null,
+        saidGreeting: false,
+        lastTaunt: '',
+      };
+      const spot = this.findWalkableNear(home.x, home.y);
+      const lordUnit = this.spawnUnit(UnitType.Lord, faction, spot.x, spot.y, false, null);
+      lordUnit.stance = 'standGround';
+      lord.lordUnitId = lordUnit.id;
+      this.lords.set(faction, lord);
+    }
+    this.contenders = this.lords.size + (this.playerAlive ? 1 : 0);
+  }
+
+  /** True when a square of open, buildable ground sits around a point. */
+  private hasBuildableRoom(cx: number, cy: number, half: number): boolean {
+    let free = 0;
+    let total = 0;
+    for (let y = cy - half; y <= cy + half; y += 2) {
+      for (let x = cx - half; x <= cx + half; x += 2) {
+        if (!this.world.inBounds(x, y)) return false;
+        total++;
+        if (this.world.isBuildable(x, y)) free++;
+      }
+    }
+    return total > 0 && free / total > 0.72;
+  }
+
+  /** Spawns the player's own Lord, so the player can be eliminated too. */
+  spawnPlayerLord(): Unit {
+    const spot = this.findWalkableNear(this.startX, this.startY);
+    const lord = this.spawnUnit(UnitType.Lord, 0, spot.x, spot.y, false, null);
+    lord.stance = 'standGround';
+    this.playerLordId = lord.id;
+    return lord;
+  }
+
+  pushTaunt(who: string, line: string): void {
+    this.taunts.push({ who, line, tick: this.tick });
+    if (this.taunts.length > 6) this.taunts.shift();
+  }
+
+  openGate(gate: Building): void {
+    for (let ty = gate.y; ty < gate.y + gate.h; ty++) {
+      for (let tx = gate.x; tx < gate.x + gate.w; tx++) {
+        const i = this.world.idx(tx, ty);
+        this.world.gateState[i] = GateState.Open;
+        this.world.markChanged(i);
+      }
+    }
+    gate.capturedBy = gate.faction;
+  }
+
+  /** A lord whose Lord unit has fallen is out of the war. */
+  private checkVictory(): void {
+    for (const lord of this.lords.values()) {
+      if (!lord.alive) continue;
+      if (lord.lordUnitId === null || !this.units.has(lord.lordUnitId)) {
+        lord.alive = false;
+        this.pushTaunt(PERSONALITIES[lord.personalityId].name, 'It is finished. The hall is taken.');
+        this.eliminateFaction(lord.faction);
+      } else {
+        greetIfDue(this, lord);
+      }
+    }
+    if (this.playerLordId !== null && !this.units.has(this.playerLordId)) {
+      this.playerAlive = false;
+      this.playerLordId = null;
+    }
+    const standing: number[] = [];
+    if (this.playerAlive) standing.push(0);
+    for (const lord of this.lords.values()) {
+      if (lord.alive) standing.push(lord.faction);
+    }
+    // A war needs more than one contender: a lone lord on an empty map
+    // has not won anything, it is simply the only one there.
+    if (this.winner !== null) return;
+    if (this.contenders > 1 && standing.length === 1) this.winner = standing[0];
+    else if (this.contenders > 1 && standing.length === 0) this.winner = -1;
+  }
+
+  /** A fallen lord's host disperses and its works fall silent. */
+  private eliminateFaction(faction: number): void {
+    for (const unit of [...this.units.values()]) {
+      if (unit.faction === faction) this.units.delete(unit.id);
+    }
+    for (const engine of [...this.siegeEngines.values()]) {
+      if (engine.faction === faction) this.siegeEngines.delete(engine.id);
+    }
   }
 
   // ------------------------------------------------------------------
@@ -317,6 +472,7 @@ export class Simulation {
   }
 
   onUnitDeath(unit: Unit): void {
+    this.totalUnitDeaths++;
     if (unit.faction === 0) {
       this.unitsLost++;
       // Losing neighbours to war grieves the whole settlement, and
@@ -1473,6 +1629,7 @@ export class Simulation {
     const b: Building = {
       id: this.nextBuildingId++,
       type,
+      faction: 0,
       x,
       y,
       w: def.w,
@@ -1854,6 +2011,13 @@ export class Simulation {
     for (const f of this.pitchFires.values()) h.u32(f.tileIdx).u32(Math.max(0, f.ticksLeft));
     for (const [idx, damage] of this.wallDamage) h.u32(idx).f32(damage);
     for (const t of this.engineQueue) h.u8(t.type).u32(t.ticksLeft).u32(t.buildingId);
+    h.u8(this.playerAlive ? 1 : 0).u32((this.winner ?? 0) + 1);
+    for (const lord of this.lords.values()) {
+      h.u8(lord.faction).u8(lord.alive ? 1 : 0).u32(lord.hx).u32(lord.hy);
+      h.f32(lord.gold).f32(lord.timber).f32(lord.stone).f32(lord.food);
+      h.u8(['develop', 'fortify', 'raid', 'siege', 'defend', 'rebuild'].indexOf(lord.phase));
+      h.u8(lord.buildStep).u32(Math.max(0, lord.ticksToAttack)).u8(lord.attacking ? 1 : 0);
+    }
     this.world.hashInto(h);
     for (const p of this.people.values()) {
       h.u32(p.id).u32(p.householdId).f32(p.x).f32(p.y);

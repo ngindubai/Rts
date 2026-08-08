@@ -411,3 +411,37 @@ body {
   color: #d8ccb0;
   margin: 10px 0 5px;
 }
+
+#taunts {
+  position: fixed;
+  left: 12px;
+  bottom: 120px;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+  z-index: 9;
+}
+
+#taunts .taunt {
+  padding: 6px 9px;
+  background: rgba(42, 36, 29, 0.86);
+  border-left: 3px solid #c9a566;
+  border-radius: 3px;
+  color: #e8dcc4;
+  font-size: 12px;
+  font-style: italic;
+}
+
+#taunts .taunt b {
+  display: block;
+  font-style: normal;
+  color: #f2e3bd;
+  margin-bottom: 2px;
+}
+
+#tb-war {
+  color: #d8ccb0;
+  white-space: nowrap;
+}

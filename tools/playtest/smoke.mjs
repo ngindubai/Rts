@@ -49,6 +49,20 @@ await page.screenshot({ path: `${outDir}/demo-late.png` });
 console.log('demo goods:', await page.textContent('#tb-goods'));
 console.log('demo families:', await page.textContent('#tb-families'));
 
+// A skirmish against three rival lords: the AI must build and march.
+await page.goto(`${baseUrl}/?seed=war&template=riverValley&lords=jackal:hard:aggressive,marshal,hermit:normal:defensive`, {
+  waitUntil: 'networkidle',
+});
+await page.waitForFunction(() => (document.getElementById('tb-calendar')?.textContent ?? '') !== '', undefined, {
+  timeout: 30000,
+});
+await page.keyboard.press('3');
+await page.waitForTimeout(25000);
+await page.keyboard.press('1');
+await page.screenshot({ path: `${outDir}/war.png` });
+console.log('war rivals:', await page.textContent('#tb-war'));
+console.log('war taunts:', (await page.textContent('#taunts')) || '(none yet)');
+
 // Overlay cycle and speed keys on the last loaded template.
 await page.keyboard.press('o');
 await page.waitForTimeout(400);

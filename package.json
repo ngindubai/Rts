@@ -8,8 +8,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "test": "vitest run --exclude \"tests/aiStress.test.ts\"",
+    "test:watch": "vitest",
+    "test:stress": "vitest run tests/aiStress.test.ts"
   },
   "dependencies": {
     "pixi.js": "^8.6.6"

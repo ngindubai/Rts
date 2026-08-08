@@ -130,3 +130,20 @@ Noted for later, not fixed now:
 - Ladders and siege towers open a way up but nothing yet knocks a ladder down; defenders should be able to push them off the wall.
 - Oil pours automatically whenever an enemy comes within reach of a crewed gatehouse. That reads well but gives the player no timing decision; a manual pour order would be better once the siege UI gets a proper pass in M9.
 - A trebuchet, being immobile once planted, can breach a wall and then have nothing left it can reach. That is correct behaviour, but the player needs a clear "this engine has no target" indicator; the renderer currently only flags a missing crew.
+
+## M8
+
+Playtested against three rival lords in the browser (`?lords=jackal:hard:aggressive,marshal,hermit:normal:defensive`) and through the AI suite: twenty tests covering all six personalities building towns, castles and armies, difficulty and behaviour effects, countering, engine hunting, wall repair, elimination and victory.
+
+Findings, worst first:
+
+1. **Lords sat on full purses and empty fields.** Three separate faults each stalled a lord permanently: a build order that blocked on the next item rather than the next affordable one, a rebuild phase that never recruited, and a breach detector that counted wall tiles crossing water or the lord's own hall as damage to be repaired for ever. Each was caught by watching hosts stay at zero while gold climbed into the hundreds.
+2. **A lord whose region held no rock never built a quarry.** Homes are chosen for open ground, and industry was only ever sited at its planned town offset, so a stone-poor lord had no stone industry for the entire game and could never wall or arm itself. Resource buildings now search widely from home, and every lord gets a small traded baseline.
+3. **The fortify rule was inverted.** A high fortify bias made a lord stop walling sooner rather than later, so the Hermit, the designated extreme turtle, ended up with a thinner circuit than the Jackal. The rule now reads as intended: bias sets how far ahead of its town a lord lets its walls run.
+
+Noted for later, not fixed now:
+
+- A lord with no rival left goes back to developing, which is right, but it keeps recruiting indefinitely and its host grows without limit. A field-size cap tied to its food would read better and cost less.
+- The taunt bar only shows lines for fourteen seconds, so at five times speed a greeting is gone before a player looks up. Milestone M9's advisor work should give taunts a portrait and a longer dwell.
+- AI lords do not yet lay burgage plots or fields, so their towns have no visible farmland. Their food comes from the farmhouse alone. Worth adding for the look of the thing, since the design promises a world honest to watch and raid.
+- The scripted commander that drives the siege scenarios in `tools/balance/castles.ts` is still better at assaulting a castle than the lords are; folding its standoff placement and breach-widening into the AI is the obvious next step.

@@ -3,6 +3,7 @@ import { OverlayMode } from '../render/terrainRenderer';
 import { Simulation } from '../sim/simulation';
 import { Good, GOODS } from '../data/goodsData';
 import { SETTLEMENT_LEVELS } from '../data/developmentData';
+import { PERSONALITIES } from '../data/aiData';
 
 const SHOWN_GOODS: Good[] = [Good.Timber, Good.Stone, Good.IronOre, Good.Gold, Good.Pitch];
 
@@ -23,6 +24,7 @@ export class TopBar {
   private approvalTrendSample = 50;
 
   private armyEl = document.getElementById('tb-army')!;
+  private warEl = document.getElementById('tb-war')!;
 
   constructor(
     sim: Simulation,
@@ -104,5 +106,17 @@ export class TopBar {
       if (unit.militia) militia++;
     }
     this.armyEl.textContent = `Host ${soldiers}${militia > 0 ? ` (${militia} levy)` : ''}`;
+
+    if (sim.lords.size > 0) {
+      const alive = [...sim.lords.values()].filter((l) => l.alive);
+      this.warEl.textContent =
+        sim.winner !== null
+          ? sim.winner === 0
+            ? 'Victory: the region is yours'
+            : `Defeat: ${PERSONALITIES[sim.lords.get(sim.winner)!.personalityId].name} holds the region`
+          : `Rivals: ${alive.map((l) => PERSONALITIES[l.personalityId].name.replace('The ', '')).join(', ')}`;
+    } else {
+      this.warEl.textContent = '';
+    }
   }
 }

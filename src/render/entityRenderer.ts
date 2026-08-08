@@ -5,6 +5,7 @@ import { BUILDING_DATA, BuildingType } from '../data/buildingData';
 import { GOOD_LIST, GOODS } from '../data/goodsData';
 import { stockGet } from '../sim/entities';
 import { scaleColour } from '../data/palettes';
+import { PERSONALITIES } from '../data/aiData';
 import { HALF_H, HALF_W, tileToScreen } from './iso';
 import { materialsComplete } from '../sim/systems/jobs';
 import { CROPS, Crop } from '../data/cropsData';
@@ -198,7 +199,7 @@ export class EntityRenderer {
       const def = BUILDING_DATA[b.type];
       const progress = b.built ? 1 : 1 - b.buildTicksLeft / (def.buildSeconds * 20);
       const level = b.plotId !== null ? (this.sim.plots.get(b.plotId)?.level ?? 1) : 0;
-      const stateKey = `${b.built ? 'b' : materialsComplete(b) ? 'c' : 'w'}:${progress.toFixed(2)}:${level}:${JSON.stringify(b.stock)}`;
+      const stateKey = `${b.built ? 'b' : materialsComplete(b) ? 'c' : 'w'}:${progress.toFixed(2)}:${level}:${b.faction}:${JSON.stringify(b.stock)}`;
       let sprite = this.buildingSprites.get(b.id);
       if (!sprite) {
         sprite = { g: new Graphics(), stateKey: '' };
@@ -271,6 +272,12 @@ export class EntityRenderer {
         bodyColour = 0xc0b090; // dressed stone
         roofColour = 0x707a86; // slate
       }
+    }
+    // A rival lord's works wear his colours on the roof, so the map
+    // reads at a glance whose town you are looking at.
+    if (b.faction !== 0) {
+      const lord = this.sim.lords.get(b.faction);
+      if (lord) roofColour = blendColour(roofColour, PERSONALITIES[lord.personalityId].colour, 0.55);
     }
     const wallL = scaleColour(bodyColour, 0.82);
     const wallR = scaleColour(bodyColour, 0.62);
@@ -415,4 +422,19 @@ export class EntityRenderer {
       }
     }
   }
+}
+
+/** Mixes two packed colours, t from 0 (a) to 1 (b). */
+function blendColour(a: number, b: number, t: number): number {
+  const ar = (a >> 16) & 0xff;
+  const ag = (a >> 8) & 0xff;
+  const ab = a & 0xff;
+  const br = (b >> 16) & 0xff;
+  const bg = (b >> 8) & 0xff;
+  const bb = b & 0xff;
+  return (
+    (Math.round(ar + (br - ar) * t) << 16) |
+    (Math.round(ag + (bg - ag) * t) << 8) |
+    Math.round(ab + (bb - ab) * t)
+  );
 }

@@ -58,6 +58,18 @@ Production and processing buildings need a family assigned from their panel. Cli
 | `tools` | Build-time tooling: sprite pipeline, balance harness |
 | `tests` | Vitest suites, including the determinism replay test |
 
+## Rival lords
+
+Six AI lords contest the region, each an original character with their own town, castle, army and manner: the Jackal (early arson and cheap swarms), the Hermit (layered walls and crossbows), the Marshal (textbook combined arms), the Merchant (a wealthy town and a bought army), the Falconer (horse archers and raids), and the Butcher (heavy industry, rams and trebuchets). Each has a difficulty (Easy to Very Hard, which scales decision speed, micro quality and a visible income handicap) and a behaviour (Defensive, Balanced, Aggressive).
+
+Until the skirmish setup screen lands, add rivals with a URL parameter:
+
+```
+?seed=war&lords=jackal:hard:aggressive,marshal,hermit:normal:defensive
+```
+
+Difficulty and behaviour are optional. A lord is eliminated when their Lord unit dies, and the last lord standing wins.
+
 ## Design documents
 
 - `DECISIONS.md` records design and technical decisions with rationale.
